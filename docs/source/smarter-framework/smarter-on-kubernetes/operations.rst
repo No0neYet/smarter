@@ -83,7 +83,7 @@ action's ``replica-count`` input passes to the chart. With ``helm`` itself:
 
 The saving is in nodes, not pods: the cluster autoscaler removes a node once the pods' requests fit on
 fewer nodes. With the chart's default requests, the api's, the workers', Beat's and the egress proxy's
-pods request about 1.25 vCPU and 5.3 GiB at 1, and about 3 vCPU and 12.4 GiB at 3.
+pods request about 1.25 vCPU and 3.4 GiB at 1, and about 3 vCPU and 8.3 GiB at 3.
 
 
 Sizing the Infrastructure Worker
@@ -310,7 +310,7 @@ hours of the logs of the app, the Celery workers, beat and MariaDB, in
   ``stored_token = self.redis.get(self.name)``. Its rules are ``loki.process "redact"`` in the Helm
   chart's ``values.yaml``, and ``helm/charts/smarter/tests/test_alloy_redact.py`` tests them.
 - Loki (``smarter-loki``) runs as one pod, with its data on its own 10Gi gp3 volume, and deletes
-  logs older than 72 hours. Nothing is sent to S3 or CloudWatch. It has no authentication, and only
+  logs older than six months. Nothing is sent to S3 or CloudWatch. It has no authentication, and only
   the pods of the namespace can reach it, on port 3100.
 
 Both are subcharts, ``loki`` and ``alloy`` in ``helm/charts/smarter/values.yaml``. Turn them off with

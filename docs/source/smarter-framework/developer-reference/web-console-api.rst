@@ -99,8 +99,8 @@ The actions are siblings of ``listview/``, so a React app derives them from its 
      - ``/api/web/connection/``
      - ``ConnectionApiWebReverseNames``
    * - Custom Domains
-     - ``/api/web/llmclient/custom-domains/``
-     - ``LLMClientApiWebReverseNames``
+     - ``/api/web/customdomain/``
+     - ``CustomDomainApiWebReverseNames``
    * - Guardrails
      - ``/api/web/guardrail/``
      - ``GuardrailApiWebReverseNames``
@@ -129,7 +129,7 @@ The actions are siblings of ``listview/``, so a React app derives them from its 
      - ``/api/web/provider/``
      - ``ProviderApiWebReverseNames``
    * - Proxies
-     - ``/api/web/proxy/``
+     - ``/api/web/proxy/``, plus ``passthrough/<name>/<path>``, for the Prompt Passthrough
      - ``ProxyApiWebReverseNames``
    * - Secrets
      - ``/api/web/secret/``
@@ -228,7 +228,7 @@ console serves: ``/account/activate/<uidb64>/<token>/`` and ``/password-reset-li
 A user who signs up with a password proves that the email address is theirs by following the activation
 link (:mod:`smarter.apps.account.auth.activation`). Users that social sign-in creates are inactive too, but an
 administrator activates them, and they can't ask for an activation link: see ``SOCIAL_AUTH_CREATE_USERS``
-in ``settings/base.py``. The pipeline sends them to ``/account/inactive/`` meanwhile, which the console
+in ``settings/base/auth.py``. The pipeline sends them to ``/account/inactive/`` meanwhile, which the console
 serves, as it does ``/account/already-associated/``, for a social account that belongs to another user.
 
 The other endpoints
@@ -250,11 +250,10 @@ The other endpoints
        :doc:`Resource Detail <smarter-dashboard/resource_detail>`.
    * - ``/api/web/dashboard/welcome/``, ``welcome/dismiss/``, ``onboarding/seen/``
      - The welcome card and the onboarding tour.
-   * - ``/api/web/dashboard/passthrough/providers/``
-     - The Prompt Passthrough's providers and their models, when
-       ``SMARTER_APP_DASHBOARD_PASSTHROUGH_PROMPT_ENABLE`` is true.
    * - ``/api/web/dashboard/logs/stream/``
      - The user's server log stream, when ``SMARTER_APP_DASHBOARD_SERVER_LOGS_ENABLE`` is true.
+       The server ends the stream when Redis is lost, or when the server stops; the browser then
+       reconnects. See :mod:`smarter.apps.dashboard.views.terminal_emulator.api.streams`.
    * - ``/api/web/dashboard/terminal/ticket/``
      - A one-time ticket that opens the Terminal's WebSocket.
    * - ``/api/web/prompt/llm-clients/<hashed_id>/manifest/``, ``architecture/``, ``deployment/``,

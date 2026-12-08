@@ -129,11 +129,18 @@ class TestSqlConnectionBrokerBranches(TestSmarterConnectionBrokerBase):
             with self.assertRaises(SAMConnectionBrokerError):
                 broker.get(self.request, name="any")
 
-    def test_apply_without_a_connection(self):
+    def test_forget_connection_on_failure(self):
+        """The broker drops its cached connection when the block raises, and keeps it when it doesn't."""
         broker = self.broker
-        self.patch_property("connection", None)
-        with self.assertRaises(SAMBrokerNotReadyError):
-            broker.apply(self.request)
+        cached = MagicMock()
+        broker._connection = cached
+        with broker.forget_connection_on_failure():
+            pass
+        self.assertIs(broker._connection, cached)
+        with self.assertRaises(RuntimeError):
+            with broker.forget_connection_on_failure():
+                raise RuntimeError("rolled back")
+        self.assertIsNone(broker._connection)
 
     def test_describe_guards(self):
         broker = self.broker
@@ -150,7 +157,10 @@ class TestSqlConnectionBrokerBranches(TestSmarterConnectionBrokerBase):
 
     def test_delete_failures(self):
         broker = self.broker
-        with patch.object(SAMSqlConnectionBroker, "verify_no_dependencies"):
+        with (
+            patch.object(SAMSqlConnectionBroker, "verify_no_dependencies"),
+            patch.object(SAMSqlConnectionBroker, "verify_ownership"),
+        ):
             connection = MagicMock()
             connection.delete.side_effect = RuntimeError("database down")
             with patch.object(SAMSqlConnectionBroker, "connection", new_callable=PropertyMock, return_value=connection):

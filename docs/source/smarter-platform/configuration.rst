@@ -24,13 +24,19 @@ overwrite them: the ``overrides/settings.yaml`` file locally, then ``DJANGO_*`` 
 .. image:: ../_static/settings-data-flow.svg
    :alt: Sources (GitHub Actions secrets, the Kubernetes Secrets mysql-smarter, mysql-root, smarter-admin,
          aws-ses-config, smarter-django-secret-key, smarter-redis-password and smarter-redis-users, the Helm
-         chart's values, .env and overrides/settings.yaml) become environment variables through the deploy
-         action and the Helm release's Secret for each kind of pod, or Docker Compose. The api keys go to the
-         Secret smarter-bootstrap-secrets, which only the init Job mounts, as files. smarter_settings reads each of its fields from its
-         variable, else uses the default declared on the field, and validates them. Django's settings modules,
-         base.py, base_aws.py and the environment's module, derive from smarter_settings; the overrides
-         file and DJANGO_* variables overwrite them. The startup logs, the initialize commands and the web
-         console read the result.
+         chart's values and its map of which kinds of pod hold each credential, .env and
+         overrides/settings.yaml) become environment variables through the deploy action and the Helm
+         release's Secret for each kind of pod, or Docker Compose. The api keys go to the Secret
+         smarter-bootstrap-secrets, which only the init Job mounts, as files. smarter_settings reads each of
+         its fields from its variable, else uses the default declared on the field, and validates them; every
+         credential is a SecretStr. SERVICE_TYPE identifies the kind of pod, and thus the set of settings it
+         will be provided. Django's
+         settings modules, base.py, base_aws.py and the environment's module, derive from smarter_settings;
+         the overrides file and DJANGO_* variables overwrite them. A table shows what each of the ten kinds of
+         pod receives: the api, both platform workers and the init Job get every setting but the credentials
+         that other kinds hold; Celery beat, the migrate and backup Jobs and the bastion get only their
+         allowlists; the tool worker and the Extension worker get a short list of settings and their own Redis
+         user's password, and no other credential.
    :width: 100%
 
 1. AWS Infrastructure Configuration
@@ -127,7 +133,7 @@ dictionary is written as JSON:
 
 Settings supersede each other in this order, from lowest to highest priority:
 
-1. ``smarter/settings/base.py``
+1. ``smarter/settings/base/``
 2. ``smarter/settings/base_aws.py``, in the environments on AWS
 3. the environment's own module, e.g. ``prod.py``
 4. the overrides file, ``overrides/settings.yaml``, locally
@@ -155,10 +161,12 @@ students see only the resources that it teaches. Every flag defaults to true.
      - Resource kinds
    * - ``SMARTER_APP_CONNECTION_ENABLE``
      - ApiConnection, SqlConnection
+   * - ``SMARTER_APP_CUSTOMDOMAIN_ENABLE``
+     - CustomDomain
    * - ``SMARTER_APP_GUARDRAIL_ENABLE``
      - Guardrail
    * - ``SMARTER_APP_LLMCLIENT_ENABLE``
-     - LLMClient, CustomDomain
+     - LLMClient
    * - ``SMARTER_APP_LLMHOST_ENABLE``
      - LLMHost, LLMHostCompute
    * - ``SMARTER_APP_LLMTOOL_ENABLE``
@@ -200,7 +208,7 @@ about each such reference to a type that is off (``smarter.W003``), from the mod
 4. Asynchronous Task Queue Configuration
 ----------------------------------------
 
-Smarter uses Celery as its asynchronous task queue. Celery's settings are the ``CELERY_*`` settings in `smarter/settings/base.py <https://github.com/smarter-sh/smarter/blob/main/smarter/smarter/settings/base.py>`_.
+Smarter uses Celery as its asynchronous task queue. Celery's settings are the ``CELERY_*`` settings in `smarter/settings/base/celery.py <https://github.com/smarter-sh/smarter/blob/main/smarter/smarter/settings/base/celery.py>`_.
 Celery relies on a message broker and result backend, both of which can be configured via environment variables. By default, Smarter is configured to use Redis as both the message broker and result backend.
 This is known to work well for most use cases. However, you can configure Celery to use other brokers and backends as needed.
 
@@ -335,9 +343,9 @@ in one place, and each pod receives only the ones that its code uses.
 -------------------------
 
 Every process logs to its standard output, with Python's logging module, configured in ``LOGGING`` in
-`smarter/settings/base.py <https://github.com/smarter-sh/smarter/blob/main/smarter/smarter/settings/base.py>`_.
+`smarter/settings/base/logs.py <https://github.com/smarter-sh/smarter/blob/main/smarter/smarter/settings/base/logs.py>`_.
 There are no log files in the pods. ``SMARTER_LOG_LEVEL`` sets the level. On Kubernetes, the Helm chart's Alloy
-collects the pods' output, redacts credentials and personal data from it, and stores it in Loki for 72 hours
+collects the pods' output, redacts credentials and personal data from it, and stores it in Loki for six months
 (``SMARTER_SUBSYSTEM_LOGGING_LOKI_URL``), where the MCPServer's staff tools search it. See
 :doc:`../smarter-framework/smarter-on-kubernetes/operations`. A second handler streams each request's records,
 through Redis, to the web console's server logs and to Smarter Chat's sandbox mode.
@@ -357,7 +365,7 @@ restarts or code changes. See :doc:`../smarter-framework/developer-reference/lib
 -----------------------------
 
 The database's settings are ``smarter_settings``' ``SMARTER_SUBSYSTEM_SQL_*`` settings, from which ``DATABASES`` in
-`smarter/settings/base.py <https://github.com/smarter-sh/smarter/blob/main/smarter/smarter/settings/base.py>`_ and
+`smarter/settings/base/db.py <https://github.com/smarter-sh/smarter/blob/main/smarter/smarter/settings/base/db.py>`_ and
 `base_aws.py <https://github.com/smarter-sh/smarter/blob/main/smarter/smarter/settings/base_aws.py>`_ is built. They
 follow the precedence of every setting, above: the field's default, then the environment variable. On Kubernetes, the
 host, port, database, user and password come from smarter-infrastructure's Kubernetes Secret ``mysql-smarter``, and the
@@ -422,7 +430,7 @@ session stay on the platform's own host. The deployment's AWS user needs ``s3:Pu
 ``s3:PutObjectAcl``, ``s3:GetObject`` and ``s3:ListBucket`` on the bucket. See
 :doc:`/smarter-framework/developer-reference/lib/django/static-storage`.
 
-The storage settings are in `smarter/settings/base.py <https://github.com/smarter-sh/smarter/blob/main/smarter/smarter/settings/base.py>`_.
+The storage settings are in `smarter/settings/base/storage.py <https://github.com/smarter-sh/smarter/blob/main/smarter/smarter/settings/base/storage.py>`_.
 Avoid changing them unless you have a specific need.
 
 .. warning::

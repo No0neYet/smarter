@@ -27,9 +27,10 @@
         "containerSecurityContext": { "type": "object" }
       }
     },
-    "app": {
+    "api": {
       "type": "object",
       "properties": {
+        "replicaCount": { "type": ["integer", "null"], "minimum": 1 },
         "workers": { "type": "integer", "minimum": 1 },
         "limitConcurrency": { "type": ["integer", "null"], "minimum": 1 },
         "databaseReadTimeout": { "type": ["integer", "null"], "minimum": 0 },
@@ -133,8 +134,8 @@
         "SMARTER_APP_API_THROTTLE_RATE_ANON": { "type": "string" },
         "SMARTER_APP_API_THROTTLE_RATE_USER": { "type": "string" },
         "SMARTER_APP_CONNECTION_ENABLE": { "type": "boolean" },
+        "SMARTER_APP_CUSTOMDOMAIN_ENABLE": { "type": "boolean" },
         "SMARTER_APP_DASHBOARD_MANIFEST_DROPZONE_ENABLE": { "type": "boolean" },
-        "SMARTER_APP_DASHBOARD_PASSTHROUGH_PROMPT_ENABLE": { "type": "boolean" },
         "SMARTER_APP_DASHBOARD_SERVER_LOGS_ENABLE": { "type": "boolean" },
         "SMARTER_APP_DASHBOARD_WEB_CONSOLE_TERMINAL_ENABLE": { "type": "boolean" },
         "SMARTER_APP_GUARDRAIL_ENABLE": { "type": "boolean" },

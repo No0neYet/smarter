@@ -1,6 +1,7 @@
 """Test :class:`smarter.apps.provider.services.text_completion.lib.mixins.ChatDbMixin` directly, with its Celery tasks patched."""
 
 import secrets
+import uuid
 from unittest.mock import patch
 
 from smarter.apps.account.tests.base_classes import TestAccountQueuedTasksMixin
@@ -12,6 +13,7 @@ from smarter.apps.prompt.tests.base_classes import TestPromptQueuedTasksMixin
 from smarter.apps.provider.models import Provider
 from smarter.apps.provider.services.text_completion.lib.mixins import ChatDbMixin
 from smarter.common.exceptions import SmarterValueError
+from smarter.lib.drf.models import SmarterAuthToken
 
 MODULE = "smarter.apps.provider.services.text_completion.lib.mixins"
 
@@ -131,21 +133,21 @@ class TestChatDbMixin(TestAccountMixin, TestAccountQueuedTasksMixin, TestPromptQ
     def test_insert_tool_call_and_plugin_usage(self):
         """Tool calls and plugin usage are queued as Celery tasks, and skipped without a prompt."""
         mixin = self.mixin(prompt=self.prompt)
-        mixin.db_insert_chat_tool_call(function_name="get_current_weather", function_args={"location": "x"})
+        mixin.db_create_chat_tool_call_record(function_name="get_current_weather", function_args={"location": "x"})
         self.tasks["create_prompt_tool_call_history"].delay.assert_called_once()
-        mixin.db_insert_chat_plugin_usage(prompt=self.prompt, input_text="hello")
+        mixin.db_create_chat_plugin_usage_record(prompt=self.prompt, input_text="hello")
         self.tasks["create_prompt_plugin_usage"].delay.assert_called_once()
 
         no_prompt = self.mixin()
-        no_prompt.db_insert_chat_tool_call(function_name="get_current_weather")
-        no_prompt.db_insert_chat_plugin_usage(input_text="hello")
+        no_prompt.db_create_chat_tool_call_record(function_name="get_current_weather")
+        no_prompt.db_create_chat_plugin_usage_record(input_text="hello")
         self.tasks["create_prompt_tool_call_history"].delay.assert_called_once()
         self.tasks["create_prompt_plugin_usage"].delay.assert_called_once()
 
     def test_insert_charge(self):
         """A charge is queued for each resource locator, plus the user profile and account."""
         mixin = self.mixin(prompt=self.prompt)
-        mixin.db_insert_charge(
+        mixin.db_create_charge_record(
             resource_locators=["llmclient:test"],
             charge_type="completion",
             completion_tokens=1,
@@ -162,7 +164,7 @@ class TestChatDbMixin(TestAccountMixin, TestAccountQueuedTasksMixin, TestPromptQ
         mixin = self.mixin(prompt=self.prompt, prompting_user_profile=self.non_admin_user_profile)
         self.assertEqual(mixin.prompting_user_profile, self.non_admin_user_profile)
         self.assertEqual(mixin.billed_user_profile, self.non_admin_user_profile)
-        mixin.db_insert_charge(
+        mixin.db_create_charge_record(
             resource_locators=["llmclient:test"],
             charge_type="completion",
             completion_tokens=1,
@@ -190,10 +192,37 @@ class TestChatDbMixin(TestAccountMixin, TestAccountQueuedTasksMixin, TestPromptQ
         with self.assertRaises(SmarterValueError):
             mixin.prompting_user_profile = "not a profile"  # type: ignore[assignment]
 
+    def test_insert_charge_to_the_api_key(self):
+        """A prompt that a Smarter API key authenticated is charged to the key too, with the user."""
+        api_key = SmarterAuthToken(key_id=uuid.uuid4())
+        mixin = self.mixin(prompt=self.prompt, smarter_api_key=api_key)
+        self.assertEqual(mixin.smarter_api_key, api_key)
+        mixin.db_create_charge_record(
+            resource_locators=["llmclient:test"],
+            charge_type="completion",
+            completion_tokens=1,
+            prompt_tokens=2,
+            total_tokens=3,
+        )
+        charged = [call.kwargs["resource_locator"] for call in self.tasks["create_charge"].delay.call_args_list]
+        self.assertEqual(charged[-1], api_key.record_locator)
+
+    def test_smarter_api_key_setter(self):
+        """The prompt's API key is a SmarterAuthToken, or None."""
+        mixin = self.mixin(prompt=self.prompt)
+        self.assertIsNone(mixin.smarter_api_key)
+        api_key = SmarterAuthToken(key_id=uuid.uuid4())
+        mixin.smarter_api_key = api_key
+        self.assertEqual(mixin.smarter_api_key, api_key)
+        mixin.smarter_api_key = None
+        self.assertIsNone(mixin.smarter_api_key)
+        with self.assertRaises(SmarterValueError):
+            mixin.smarter_api_key = "not a key"  # type: ignore[assignment]
+
     def test_insert_charge_without_the_owner(self):
         """A plugin's or a tool's charge, charge_user=False, is queued for its own resources only."""
         mixin = self.mixin(prompt=self.prompt)
-        mixin.db_insert_charge(
+        mixin.db_create_charge_record(
             resource_locators=["pluginmeta:test", "apiconnection:test"],
             charge_type="plugin",
             completion_tokens=1,
@@ -207,11 +236,11 @@ class TestChatDbMixin(TestAccountMixin, TestAccountQueuedTasksMixin, TestPromptQ
     def test_insert_charge_errors(self):
         """A charge needs resource locators and a prompt."""
         with self.assertRaises(SmarterValueError):
-            self.mixin(prompt=self.prompt).db_insert_charge(
+            self.mixin(prompt=self.prompt).db_create_charge_record(
                 resource_locators=[], charge_type="completion", completion_tokens=1, prompt_tokens=2, total_tokens=3
             )
         with self.assertRaises(SmarterValueError):
-            self.mixin().db_insert_charge(
+            self.mixin().db_create_charge_record(
                 resource_locators=["llmclient:test"],
                 charge_type="completion",
                 completion_tokens=1,

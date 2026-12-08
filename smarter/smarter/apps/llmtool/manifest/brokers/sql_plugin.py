@@ -672,22 +672,22 @@ class SAMSqlPluginBroker(SAMPluginBaseBroker):
                 thing=self.kind,
                 command=command,
             )
-        try:
-            self._plugin = SqlPlugin(
-                user_profile=self.user_profile,
-                manifest=self.manifest,
+        self.verify_ownership(self.plugin_meta_in_account(), command)
+        # an error, e.g. a manifest's mistake, is raised to the cli view, which answers it with its own
+        # status: 400 for a validation error, 404 for a missing resource, 500 for a bug (#1187).
+        self._plugin = SqlPlugin(
+            user_profile=self.user_profile,
+            manifest=self.manifest,
+        )
+        if not isinstance(self.plugin, SqlPlugin):
+            raise SAMPluginBrokerError(
+                f"{self.formatted_class_name} {self.plugin_meta.name if self.plugin_meta else '<-- Missing Name -->'} is not a SqlPlugin",
+                thing=self.kind,
+                command=command,
             )
-            if not isinstance(self.plugin, SqlPlugin):
-                raise SAMPluginBrokerError(
-                    f"{self.formatted_class_name} {self.plugin_meta.name if self.plugin_meta else '<-- Missing Name -->'} is not a SqlPlugin",
-                    thing=self.kind,
-                    command=command,
-                )
-            # a plugin constructed with a manifest has already written itself.
-            if not self.plugin.persisted:
-                self.plugin.create()
-        except Exception as e:
-            return self.json_response_err(command=command, e=e)
+        # a plugin constructed with a manifest has already written itself.
+        if not self.plugin.persisted:
+            self.plugin.create()
 
         if self.plugin.ready:
             # create() wrote every row of the plugin, so there is nothing left to save.
@@ -765,12 +765,7 @@ class SAMSqlPluginBroker(SAMPluginBaseBroker):
                 thing=self.kind,
                 command=command,
             )
-        if not self.administers_account:
-            raise SAMBrokerError(
-                message="Only account admins can delete sql plugins.",
-                thing=self.kind,
-                command=SmarterJournalCliCommands.APPLY,
-            )
+        self.verify_ownership(self.plugin_meta, command)
 
         self.set_and_verify_name_param(command=command)
         if not isinstance(self.plugin, SqlPlugin):

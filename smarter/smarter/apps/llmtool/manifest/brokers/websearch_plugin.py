@@ -720,12 +720,7 @@ class SAMWebsearchPluginBroker(SAMPluginBaseBroker):
                 thing=self.kind,
                 command=SmarterJournalCliCommands.APPLY,
             )
-        if not self.administers_account:
-            raise SAMBrokerError(
-                message="Only account admins can apply websearch plugins.",
-                thing=self.kind,
-                command=SmarterJournalCliCommands.APPLY,
-            )
+        self.verify_ownership(self.plugin_meta_in_account(), command)
 
         if not self.plugin:
             raise SAMPluginBrokerError(
@@ -751,18 +746,11 @@ class SAMWebsearchPluginBroker(SAMPluginBaseBroker):
                 command=command,
             )
 
-        try:
-            # a plugin constructed with a manifest has already written itself.
-            if not self.plugin.persisted:
-                self.plugin.create()
-        except Exception as e:
-            logger.error(
-                "failed to create %s %s",
-                self.kind,
-                self.plugin_meta.name,
-                exc_info=True,
-            )
-            return self.json_response_err(command=command, e=e)
+        # an error, e.g. a manifest's mistake, is raised to the cli view, which answers it with its own
+        # status: 400 for a validation error, 404 for a missing resource, 500 for a bug (#1187).
+        # a plugin constructed with a manifest has already written itself.
+        if not self.plugin.persisted:
+            self.plugin.create()
 
         if self.plugin.ready:
             # create() wrote every row of the plugin, so there is nothing left to save.
@@ -830,12 +818,7 @@ class SAMWebsearchPluginBroker(SAMPluginBaseBroker):
                 thing=self.kind,
                 command=SmarterJournalCliCommands.APPLY,
             )
-        if not self.administers_account:
-            raise SAMBrokerError(
-                message="Only account admins can delete websearch plugins.",
-                thing=self.kind,
-                command=SmarterJournalCliCommands.APPLY,
-            )
+        self.verify_ownership(self.plugin_meta, command)
 
         if not isinstance(self.plugin, WebsearchPlugin):
             raise SAMPluginBrokerError(

@@ -58,7 +58,9 @@ class AccountSerializer(ModelSerializer):
     # pylint: disable=missing-class-docstring
     class Meta:
         model = Account
-        fields = ["account_number", "company_name", "created_at", "updated_at"]
+        # name comes first: describe, apply and delete find an account by its name, so a client
+        # goes from a listed account to its manifest with it.
+        fields = ["name", "account_number", "company_name", "created_at", "updated_at"]
 
 
 class SAMAccountBrokerError(SAMBrokerError):
@@ -672,12 +674,7 @@ class SAMAccountBroker(AbstractBroker[Account, Account]):
                 command=command,
             )
 
-        if not self.user.is_superuser:
-            raise SAMAccountBrokerError(
-                message="Only superusers can view accounts.",
-                thing=self.kind,
-                command=command,
-            )
+        self.constrain_to_superuser(command)
 
         name = self.clean_cli_param(
             param=kwargs.get(SAMMetadataKeys.NAME.value, None),
@@ -687,6 +684,7 @@ class SAMAccountBroker(AbstractBroker[Account, Account]):
 
         # returns Optional[list[dict[str, str]]]:
         # [
+        #     {"name": "name", "type": "CharField"},
         #     {"name": "accountNumber", "type": "CharField"},
         #     {"name": "companyName", "type": "CharField"},
         #     {"name": "createdAt", "type": "DateTimeField"},
@@ -796,12 +794,7 @@ class SAMAccountBroker(AbstractBroker[Account, Account]):
                 command=command,
             )
 
-        if not self.user.is_superuser:
-            raise SAMAccountBrokerError(
-                message="Only superusers can apply account manifests.",
-                thing=self.kind,
-                command=command,
-            )
+        self.constrain_to_superuser(command)
 
         readonly_fields = ["id", "created_at", "updated_at", "account_number", "tags"]
 
@@ -893,12 +886,7 @@ class SAMAccountBroker(AbstractBroker[Account, Account]):
                 command=command,
             )
 
-        if not self.user.is_superuser:
-            raise SAMAccountBrokerError(
-                message="Only superusers can view accounts.",
-                thing=self.kind,
-                command=command,
-            )
+        self.constrain_to_superuser(command)
 
         if not self.brokered_account:
             raise SAMBrokerNotFoundError(message="No account found", thing=self.kind, command=command)
@@ -1026,19 +1014,15 @@ class SAMAccountBroker(AbstractBroker[Account, Account]):
 
     def logs(self, request: "HttpRequest", *args, **kwargs) -> SmarterJournaledJsonResponse:
         """
-        .. attention::
-
-            Logs functionality is not implemented for the Smarter API Account.
+        Return a logs response whose logs are empty: an Account keeps none.
 
         :param request: The HTTP request object.
         :type request: "HttpRequest"
         :param args: Additional positional arguments.
         :param kwargs: Additional keyword arguments.
 
-        :returns: A JSON response indicating that logs is not implemented.
+        :returns: A successful response whose logs are empty.
         :rtype: SmarterJournaledJsonResponse
         """
         logger.debug("called")
-        command = SmarterJournalCliCommands(self.logs.__name__)
-        data: SmarterDictType = {}
-        return self.json_response_ok(command=command, data=data)
+        return self.json_response_logs()

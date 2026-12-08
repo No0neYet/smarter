@@ -24,8 +24,7 @@ from smarter.apps.account.models import (
     user_administers_account,
 )
 from smarter.apps.account.serializers import UserSerializer
-from smarter.apps.account.utils.hierarchy import resolve_by_name
-from smarter.apps.secret.models import Secret
+from smarter.apps.secret.utils import resolve_secret
 from smarter.common.utils.decorators import camel_case
 from smarter.lib import json, logging
 from smarter.lib.django.waffle import SmarterWaffleSwitches
@@ -1007,8 +1006,9 @@ class SAMUserBroker(AbstractBroker[User, User]):
         """
         Set the user's password to the value of the Secret that ``passwordSecret`` names.
 
-        The Secret is found by name as other references are, nearest first, from the applier's profile. Its value is
-        never logged.
+        The Secret is the applier's own, else one of their account's that they manage, never another account's: see
+        :func:`smarter.apps.secret.utils.resolve_secret`. Unlike other references, it is not found through the account
+        tree, because its value becomes a credential. Its value is never logged.
 
         :param brokered_user: The user, not yet saved.
         :param secret_name: The Secret's name.
@@ -1020,12 +1020,13 @@ class SAMUserBroker(AbstractBroker[User, User]):
                 thing=self.kind,
                 command=SmarterJournalCliCommands.APPLY,
             )
-        try:
-            secret: Secret = resolve_by_name(Secret.objects, secret_name, self.user_profile)  # type: ignore[arg-type]
-        except Secret.DoesNotExist as e:
+        secret = resolve_secret(secret_name, self.user_profile)
+        if secret is None:
             raise SAMBrokerNotFoundError(
-                f"Secret {secret_name} does not exist.", thing=self.kind, command=SmarterJournalCliCommands.APPLY
-            ) from e
+                f"Secret {secret_name} not found in the account of {self.user_profile}, or not yours to use.",
+                thing=self.kind,
+                command=SmarterJournalCliCommands.APPLY,
+            )
         password = secret.get_secret(update_last_accessed=False)
         if not password:
             raise SAMBrokerNotFoundError(
@@ -1132,12 +1133,7 @@ class SAMUserBroker(AbstractBroker[User, User]):
                 thing=self.kind,
                 command=command,
             )
-        if not self.administers_account:
-            raise SAMUserBrokerError(
-                message="Only account admins can apply user manifests.",
-                thing=self.kind,
-                command=command,
-            )
+        self.constrain_to_superuser(command)
 
         if not self.manifest:
             raise SAMUserBrokerError("User manifest is not set", thing=self.kind, command=command)
@@ -1275,8 +1271,9 @@ class SAMUserBroker(AbstractBroker[User, User]):
         # pylint: disable=import-outside-toplevel
         from smarter.apps.api.v1.manifests.enum import SAMKinds
         from smarter.apps.connection.models import ApiConnection, SqlConnection
+        from smarter.apps.customdomain.models import CustomDomain
         from smarter.apps.guardrail.models import Guardrail
-        from smarter.apps.llmclient.models import LLMClient, LLMClientCustomDomain
+        from smarter.apps.llmclient.models import LLMClient
         from smarter.apps.llmhost.models import LLMHost, LLMHostCompute
         from smarter.apps.llmtool.models import PluginMeta
         from smarter.apps.mcpclient.models import MCPClient
@@ -1293,7 +1290,7 @@ class SAMUserBroker(AbstractBroker[User, User]):
             for kind, model in (
                 (SAMKinds.API_CONNECTION, ApiConnection),
                 (SAMKinds.SQL_CONNECTION, SqlConnection),
-                (SAMKinds.CUSTOM_DOMAIN, LLMClientCustomDomain),
+                (SAMKinds.CUSTOM_DOMAIN, CustomDomain),
                 (SAMKinds.GUARDRAIL, Guardrail),
                 (SAMKinds.LLM_CLIENT, LLMClient),
                 (SAMKinds.LLM_HOST, LLMHost),
@@ -1359,12 +1356,7 @@ class SAMUserBroker(AbstractBroker[User, User]):
                 command=command,
             )
 
-        if not self.administers_account:
-            raise SAMUserBrokerError(
-                message="Only account admins can delete user manifests.",
-                thing=self.kind,
-                command=command,
-            )
+        self.constrain_to_superuser(command)
 
         if not self.brokered_user:
             raise SAMBrokerNotFoundError(f"Failed to delete {self.kind}. Not found", thing=self.kind, command=command)
@@ -1414,12 +1406,7 @@ class SAMUserBroker(AbstractBroker[User, User]):
                 command=command,
             )
 
-        if not self.administers_account:
-            raise SAMUserBrokerError(
-                message="Only account admins can deploy user manifests.",
-                thing=self.kind,
-                command=command,
-            )
+        self.constrain_to_superuser(command)
 
         if self.brokered_user:
             try:
@@ -1454,12 +1441,7 @@ class SAMUserBroker(AbstractBroker[User, User]):
                 command=command,
             )
 
-        if not self.administers_account:
-            raise SAMUserBrokerError(
-                message="Only account admins can undeploy user manifests.",
-                thing=self.kind,
-                command=command,
-            )
+        self.constrain_to_superuser(command)
 
         if self.brokered_user:
             try:
@@ -1481,10 +1463,7 @@ class SAMUserBroker(AbstractBroker[User, User]):
         :param args: Additional positional arguments.
         :param kwargs: Additional keyword arguments.
 
-        :returns: A `SmarterJournaledJsonResponse` containing log data.
+        :returns: A `SmarterJournaledJsonResponse` whose logs are empty: a User keeps none.
         """
-        command = SmarterJournalCliCommands(self.logs.__name__)
         logger.debug("called")
-
-        data: SmarterDictType = {}
-        return self.json_response_ok(command=command, data=data)
+        return self.json_response_logs()

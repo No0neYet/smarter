@@ -6,6 +6,301 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 
 
+## [1.1.0](https://github.com/smarter-sh/smarter/compare/v1.0.22...v1.1.0) (2026-12-08)
+
+### Features
+
+* **drf:** resource-scoped api keys, with usage, budgets and a manager ([0d147d6](https://github.com/smarter-sh/smarter/commit/0d147d65abb51bd126b1084d5e03af98e370a1fa))
+* **proxy:** add usage reports by period, user and API key ([4dab85e](https://github.com/smarter-sh/smarter/commit/4dab85e3f791bd642e8fd80c7c0dcc23f7ffe55c))
+* **proxy:** journal every request that a Proxy forwards ([3539e70](https://github.com/smarter-sh/smarter/commit/3539e70eb221f8612e1a79aee6c9e318356f13e9))
+* **proxy:** serve a Proxy on a custom domain ([738bb8c](https://github.com/smarter-sh/smarter/commit/738bb8c22dd353195c544a0cec8a19f57cffb36f))
+
+### Bug Fixes
+
+* **account:** log a manifest's client error as a warning, not an error ([9fa15da](https://github.com/smarter-sh/smarter/commit/9fa15da0b23c84ac0363be9ce7e2815b8e796d78))
+* **cache:** keep cached list pages for a day ([614d9e9](https://github.com/smarter-sh/smarter/commit/614d9e989eb4e94a4d8a903dfe33a7b44edb35fc))
+* **connection:** read SqlConnection TLS settings as PEM, not paths ([e9a2488](https://github.com/smarter-sh/smarter/commit/e9a24883a8cd2cee9bfdd4c279b12a97de1eee1f))
+* **llmclient:** log a not-ready LLMClient at debug, not as a warning ([74d0578](https://github.com/smarter-sh/smarter/commit/74d05785e0f3450dbc8669802108468c96ccb5e0))
+* **llmclient:** stop a deployment when the LLMClient was undeployed ([5549cee](https://github.com/smarter-sh/smarter/commit/5549cee950cdcfbe8815fe068e657bd28f9ce9aa))
+
+### Refactoring
+
+* **customdomain:** own app, with a ClusterIssuer per domain ([78e36c8](https://github.com/smarter-sh/smarter/commit/78e36c8886896a5bee84c2657a096a40b0f1faac))
+* **proxy:** fold the prompt passthrough into Proxy ([a8c2e61](https://github.com/smarter-sh/smarter/commit/a8c2e616c0fcb054856b2688aa65f30912114a6d))
+
+## [1.0.22](https://github.com/smarter-sh/smarter/compare/v1.0.21...v1.0.22) (2026-12-08)
+
+### Bug Fixes
+
+* **llmtool:** log plugin rows' ids, not their content, in the model receivers ([6950a38](https://github.com/smarter-sh/smarter/commit/6950a38ba991f85ae9f09b753f938ee6b826c3ee)), closes [#1184](https://github.com/smarter-sh/smarter/issues/1184)
+* plugin log leaks, apply 500s and the passthrough api's profile ([a283f8c](https://github.com/smarter-sh/smarter/commit/a283f8c1ead5482a03212391a9e884fd3a5707a4)), closes [#1185](https://github.com/smarter-sh/smarter/issues/1185) [#1189](https://github.com/smarter-sh/smarter/issues/1189) [#990](https://github.com/smarter-sh/smarter/issues/990) [#1143](https://github.com/smarter-sh/smarter/issues/1143) [#1184](https://github.com/smarter-sh/smarter/issues/1184) [#1186](https://github.com/smarter-sh/smarter/issues/1186) [#1187](https://github.com/smarter-sh/smarter/issues/1187) [#1188](https://github.com/smarter-sh/smarter/issues/1188) [#1190](https://github.com/smarter-sh/smarter/issues/1190)
+
+## [1.0.22-alpha.2](https://github.com/smarter-sh/smarter/compare/v1.0.22-alpha.1...v1.0.22-alpha.2) (2026-12-08)
+
+### Bug Fixes
+
+* **llmtool:** log plugin rows' ids, not their content, in the model receivers ([6950a38](https://github.com/smarter-sh/smarter/commit/6950a38ba991f85ae9f09b753f938ee6b826c3ee)), closes [#1184](https://github.com/smarter-sh/smarter/issues/1184)
+
+## [1.0.22-alpha.1](https://github.com/smarter-sh/smarter/compare/v1.0.21...v1.0.22-alpha.1) (2026-12-08)
+
+### Bug Fixes
+
+* plugin log leaks, apply 500s and the passthrough api's profile ([a283f8c](https://github.com/smarter-sh/smarter/commit/a283f8c1ead5482a03212391a9e884fd3a5707a4)), closes [#1185](https://github.com/smarter-sh/smarter/issues/1185) [#1189](https://github.com/smarter-sh/smarter/issues/1189) [#990](https://github.com/smarter-sh/smarter/issues/990) [#1143](https://github.com/smarter-sh/smarter/issues/1143) [#1184](https://github.com/smarter-sh/smarter/issues/1184) [#1186](https://github.com/smarter-sh/smarter/issues/1186) [#1187](https://github.com/smarter-sh/smarter/issues/1187) [#1188](https://github.com/smarter-sh/smarter/issues/1188) [#1190](https://github.com/smarter-sh/smarter/issues/1190)
+
+## [1.0.21](https://github.com/smarter-sh/smarter/compare/v1.0.20...v1.0.21) (2026-12-07)
+
+### Bug Fixes
+
+* **infrastructure:** mask resource ids in the ledger receivers' log ([f411ddc](https://github.com/smarter-sh/smarter/commit/f411ddc2bca19c9d3bd124aeddd0519bb0ff013a))
+* **llmclient:** deploy a new, deployed LLMClient once it has its id ([8df276b](https://github.com/smarter-sh/smarter/commit/8df276b7ddac126e6de91bbab15dd94fc84a61ab))
+* **settings:** no waffle database logins in the backup job ([2bbaa14](https://github.com/smarter-sh/smarter/commit/2bbaa14babb4d8d8302f9ffc72df512ca47b13d5))
+
+## [1.0.21-alpha.1](https://github.com/smarter-sh/smarter/compare/v1.0.20...v1.0.21-alpha.1) (2026-12-07)
+
+### Bug Fixes
+
+* **infrastructure:** mask resource ids in the ledger receivers' log ([f411ddc](https://github.com/smarter-sh/smarter/commit/f411ddc2bca19c9d3bd124aeddd0519bb0ff013a))
+* **llmclient:** deploy a new, deployed LLMClient once it has its id ([8df276b](https://github.com/smarter-sh/smarter/commit/8df276b7ddac126e6de91bbab15dd94fc84a61ab))
+* **settings:** no waffle database logins in the backup job ([2bbaa14](https://github.com/smarter-sh/smarter/commit/2bbaa14babb4d8d8302f9ffc72df512ca47b13d5))
+
+## [1.0.20](https://github.com/smarter-sh/smarter/compare/v1.0.19...v1.0.20) (2026-12-06)
+
+### Bug Fixes
+
+* **account:** add name to get Account items, so describe can find them ([f6202fc](https://github.com/smarter-sh/smarter/commit/f6202fce1d0247a17cacf61bd7988dc8c8265d7b)), closes [#1162](https://github.com/smarter-sh/smarter/issues/1162)
+* **account:** validate the branding timezone, rename the admin account ([4afaeaf](https://github.com/smarter-sh/smarter/commit/4afaeafd7b0b282717af31adf23eb53051db9211)), closes [#1160](https://github.com/smarter-sh/smarter/issues/1160)
+* **api:** correct mislabeled field descriptions in SAM JSON Schemas ([2ea5e4c](https://github.com/smarter-sh/smarter/commit/2ea5e4c859b8f3c84f3565e4351f4b28639033ec))
+* **api:** type the logs response, with data.logs in every reply ([de9077a](https://github.com/smarter-sh/smarter/commit/de9077a9af8d24dfd2a87c1072d61b624bfcdcb6)), closes [#1161](https://github.com/smarter-sh/smarter/issues/1161) [#1164](https://github.com/smarter-sh/smarter/issues/1164)
+* **llmclient:** answer 501 to logs, which LLMClients don't implement ([f359475](https://github.com/smarter-sh/smarter/commit/f359475000e3ce9ed4d8f8706c34c7bf56c8397d))
+* **llmhost:** answer 503 when the cluster is down, not 500 ([dbffbf1](https://github.com/smarter-sh/smarter/commit/dbffbf18dcfd826bf80f135b4fc159f72631ab46))
+* **secret:** keep encryptedValue out of get Secret's items and titles ([7d403a8](https://github.com/smarter-sh/smarter/commit/7d403a8d52c03d2ad60fd425a98a5642af351171))
+
+## [1.0.20-alpha.2](https://github.com/smarter-sh/smarter/compare/v1.0.20-alpha.1...v1.0.20-alpha.2) (2026-12-06)
+
+### Bug Fixes
+
+* **account:** validate the branding timezone, rename the admin account ([4afaeaf](https://github.com/smarter-sh/smarter/commit/4afaeafd7b0b282717af31adf23eb53051db9211)), closes [#1160](https://github.com/smarter-sh/smarter/issues/1160)
+
+## [1.0.20-alpha.1](https://github.com/smarter-sh/smarter/compare/v1.0.19...v1.0.20-alpha.1) (2026-12-06)
+
+### Bug Fixes
+
+* **account:** add name to get Account items, so describe can find them ([f6202fc](https://github.com/smarter-sh/smarter/commit/f6202fce1d0247a17cacf61bd7988dc8c8265d7b)), closes [#1162](https://github.com/smarter-sh/smarter/issues/1162)
+* **api:** correct mislabeled field descriptions in SAM JSON Schemas ([2ea5e4c](https://github.com/smarter-sh/smarter/commit/2ea5e4c859b8f3c84f3565e4351f4b28639033ec))
+* **api:** type the logs response, with data.logs in every reply ([de9077a](https://github.com/smarter-sh/smarter/commit/de9077a9af8d24dfd2a87c1072d61b624bfcdcb6)), closes [#1161](https://github.com/smarter-sh/smarter/issues/1161) [#1164](https://github.com/smarter-sh/smarter/issues/1164)
+* **llmclient:** answer 501 to logs, which LLMClients don't implement ([f359475](https://github.com/smarter-sh/smarter/commit/f359475000e3ce9ed4d8f8706c34c7bf56c8397d))
+* **llmhost:** answer 503 when the cluster is down, not 500 ([dbffbf1](https://github.com/smarter-sh/smarter/commit/dbffbf18dcfd826bf80f135b4fc159f72631ab46))
+* **secret:** keep encryptedValue out of get Secret's items and titles ([7d403a8](https://github.com/smarter-sh/smarter/commit/7d403a8d52c03d2ad60fd425a98a5642af351171))
+
+## [1.0.19](https://github.com/smarter-sh/smarter/compare/v1.0.18...v1.0.19) (2026-12-05)
+
+### Bug Fixes
+
+* **infrastructure:** keep six months of pod logs in loki, not 72 hours ([ed512e1](https://github.com/smarter-sh/smarter/commit/ed512e1fcfb3b1b15ea33e41146e280189ec1d2b)), closes [#1078](https://github.com/smarter-sh/smarter/issues/1078)
+* **requirements:** bump filelock to 4.3.3 for 30 published advisories ([a8f7470](https://github.com/smarter-sh/smarter/commit/a8f7470d61bf9282f1e4dfbd2f280b270bffcd94))
+
+## [1.0.19-alpha.2](https://github.com/smarter-sh/smarter/compare/v1.0.19-alpha.1...v1.0.19-alpha.2) (2026-12-05)
+
+### Bug Fixes
+
+* **requirements:** bump filelock to 4.3.3 for 30 published advisories ([a8f7470](https://github.com/smarter-sh/smarter/commit/a8f7470d61bf9282f1e4dfbd2f280b270bffcd94))
+
+## [1.0.19-alpha.1](https://github.com/smarter-sh/smarter/compare/v1.0.18...v1.0.19-alpha.1) (2026-12-05)
+
+### Bug Fixes
+
+* **infrastructure:** keep six months of pod logs in loki, not 72 hours ([ed512e1](https://github.com/smarter-sh/smarter/commit/ed512e1fcfb3b1b15ea33e41146e280189ec1d2b)), closes [#1078](https://github.com/smarter-sh/smarter/issues/1078)
+
+## [1.0.18](https://github.com/smarter-sh/smarter/compare/v1.0.17...v1.0.18) (2026-12-05)
+
+### Bug Fixes
+
+* **llmclient:** log a missing A record at INFO in destroy_domain_A_record ([3257d3f](https://github.com/smarter-sh/smarter/commit/3257d3fadaa33c11f47dd9ec5e991d042772d19e)), closes [#1150](https://github.com/smarter-sh/smarter/issues/1150)
+* **settings:** retry AWS through the egress proxy, run two proxies ([2f84db7](https://github.com/smarter-sh/smarter/commit/2f84db7b7a69b7d6863a16408a7d22c26d6df682))
+
+## [1.0.18-alpha.2](https://github.com/smarter-sh/smarter/compare/v1.0.18-alpha.1...v1.0.18-alpha.2) (2026-12-05)
+
+### Bug Fixes
+
+* **settings:** retry AWS through the egress proxy, run two proxies ([2f84db7](https://github.com/smarter-sh/smarter/commit/2f84db7b7a69b7d6863a16408a7d22c26d6df682))
+
+## [1.0.18-alpha.1](https://github.com/smarter-sh/smarter/compare/v1.0.17...v1.0.18-alpha.1) (2026-12-05)
+
+### Bug Fixes
+
+* **llmclient:** log a missing A record at INFO in destroy_domain_A_record ([3257d3f](https://github.com/smarter-sh/smarter/commit/3257d3fadaa33c11f47dd9ec5e991d042772d19e)), closes [#1150](https://github.com/smarter-sh/smarter/issues/1150)
+
+## [1.0.17](https://github.com/smarter-sh/smarter/compare/v1.0.16...v1.0.17) (2026-12-03)
+
+### Bug Fixes
+
+* **account:** never set a password from another account's Secret ([80bdda9](https://github.com/smarter-sh/smarter/commit/80bdda97916c2a3bde42859a6580c8c0edfe6ae7))
+* **account:** resolve referenced resources by the sharing rule ([4a1e9b5](https://github.com/smarter-sh/smarter/commit/4a1e9b5e68b5abf442632ad9ee40f8a36c85c154))
+* **api:** keep the bug report note of a 500 out of the log ([d18350a](https://github.com/smarter-sh/smarter/commit/d18350a42d507e18bd639fa73f923919bcb95325))
+* **connection:** log no connection settings, exempt None in Alloy ([513f38b](https://github.com/smarter-sh/smarter/commit/513f38b95371b781b6292ace82c18bc4112337d5))
+
+## [1.0.17-alpha.3](https://github.com/smarter-sh/smarter/compare/v1.0.17-alpha.2...v1.0.17-alpha.3) (2026-12-03)
+
+### Bug Fixes
+
+* **account:** never set a password from another account's Secret ([80bdda9](https://github.com/smarter-sh/smarter/commit/80bdda97916c2a3bde42859a6580c8c0edfe6ae7))
+
+## [1.0.17-alpha.2](https://github.com/smarter-sh/smarter/compare/v1.0.17-alpha.1...v1.0.17-alpha.2) (2026-12-03)
+
+### Bug Fixes
+
+* **account:** resolve referenced resources by the sharing rule ([4a1e9b5](https://github.com/smarter-sh/smarter/commit/4a1e9b5e68b5abf442632ad9ee40f8a36c85c154))
+
+## [1.0.17-alpha.1](https://github.com/smarter-sh/smarter/compare/v1.0.16...v1.0.17-alpha.1) (2026-12-03)
+
+### Bug Fixes
+
+* **api:** keep the bug report note of a 500 out of the log ([d18350a](https://github.com/smarter-sh/smarter/commit/d18350a42d507e18bd639fa73f923919bcb95325))
+* **connection:** log no connection settings, exempt None in Alloy ([513f38b](https://github.com/smarter-sh/smarter/commit/513f38b95371b781b6292ace82c18bc4112337d5))
+
+## [1.0.16](https://github.com/smarter-sh/smarter/compare/v1.0.15...v1.0.16) (2026-12-03)
+
+### Bug Fixes
+
+* **account:** skip a .yaml.tpl whose placeholders can't be filled in ([3309c3a](https://github.com/smarter-sh/smarter/commit/3309c3ae36bc27ac587df2d7b86e11ea5561701a)), closes [#1137](https://github.com/smarter-sh/smarter/issues/1137) [#1140](https://github.com/smarter-sh/smarter/issues/1140)
+* **connection:** answer 404 and save nothing for a missing Secret ([7e2e17e](https://github.com/smarter-sh/smarter/commit/7e2e17e2084c29ab4afa1005e28dd3bef445d01f))
+
+### Refactoring
+
+* **provider:** split the prompt handler into a harness package ([f2b47f9](https://github.com/smarter-sh/smarter/commit/f2b47f989b237ed78b6edac7c3fda1e4e352d37b))
+
+## [1.0.16-alpha.2](https://github.com/smarter-sh/smarter/compare/v1.0.16-alpha.1...v1.0.16-alpha.2) (2026-12-03)
+
+### Bug Fixes
+
+* **connection:** answer 404 and save nothing for a missing Secret ([7e2e17e](https://github.com/smarter-sh/smarter/commit/7e2e17e2084c29ab4afa1005e28dd3bef445d01f))
+
+### Refactoring
+
+* **provider:** split the prompt handler into a harness package ([f2b47f9](https://github.com/smarter-sh/smarter/commit/f2b47f989b237ed78b6edac7c3fda1e4e352d37b))
+
+## [1.0.16-alpha.1](https://github.com/smarter-sh/smarter/compare/v1.0.15...v1.0.16-alpha.1) (2026-12-03)
+
+### Bug Fixes
+
+* **account:** skip a .yaml.tpl whose placeholders can't be filled in ([3309c3a](https://github.com/smarter-sh/smarter/commit/3309c3ae36bc27ac587df2d7b86e11ea5561701a)), closes [#1137](https://github.com/smarter-sh/smarter/issues/1137) [#1140](https://github.com/smarter-sh/smarter/issues/1140)
+
+## [1.0.15](https://github.com/smarter-sh/smarter/compare/v1.0.14...v1.0.15) (2026-12-02)
+
+### Bug Fixes
+
+* **api:** let regular users apply and delete their own resources ([2079822](https://github.com/smarter-sh/smarter/commit/20798223750ae944d9c6ba7d88121793016d8cf4))
+
+## [1.0.15-alpha.1](https://github.com/smarter-sh/smarter/compare/v1.0.14...v1.0.15-alpha.1) (2026-12-02)
+
+### Bug Fixes
+
+* **api:** let regular users apply and delete their own resources ([2079822](https://github.com/smarter-sh/smarter/commit/20798223750ae944d9c6ba7d88121793016d8cf4))
+
+## [1.0.14](https://github.com/smarter-sh/smarter/compare/v1.0.13...v1.0.14) (2026-12-02)
+
+### Bug Fixes
+
+* **account:** save a resource whose name another user of the account owns ([9e18e93](https://github.com/smarter-sh/smarter/commit/9e18e9350eaacd81a4c92c7add412c559961d708)), closes [#1132](https://github.com/smarter-sh/smarter/issues/1132) [#1133](https://github.com/smarter-sh/smarter/issues/1133) [#1132](https://github.com/smarter-sh/smarter/issues/1132) [#1133](https://github.com/smarter-sh/smarter/issues/1133)
+* **account:** skip files that are not valid YAML in a repository apply ([ef4b5f2](https://github.com/smarter-sh/smarter/commit/ef4b5f2b3b53230de94429031eaa68b6dc1a3b46))
+* **secret:** name a Secret as "Secret <name>" in every receiver's log message ([f0e0b6b](https://github.com/smarter-sh/smarter/commit/f0e0b6b428568f37145c12d37504702eb6c9b6af)), closes [#1135](https://github.com/smarter-sh/smarter/issues/1135) [#1135](https://github.com/smarter-sh/smarter/issues/1135)
+* **secret:** type the model receivers' sender as the Secret class ([b43c721](https://github.com/smarter-sh/smarter/commit/b43c721724fddaa9ad66f65f0f9b273869d24e05))
+
+## [1.0.14-alpha.2](https://github.com/smarter-sh/smarter/compare/v1.0.14-alpha.1...v1.0.14-alpha.2) (2026-12-02)
+
+### Bug Fixes
+
+* **account:** skip files that are not valid YAML in a repository apply ([ef4b5f2](https://github.com/smarter-sh/smarter/commit/ef4b5f2b3b53230de94429031eaa68b6dc1a3b46))
+* **secret:** type the model receivers' sender as the Secret class ([b43c721](https://github.com/smarter-sh/smarter/commit/b43c721724fddaa9ad66f65f0f9b273869d24e05))
+
+## [1.0.14-alpha.1](https://github.com/smarter-sh/smarter/compare/v1.0.13...v1.0.14-alpha.1) (2026-12-02)
+
+### Bug Fixes
+
+* **account:** save a resource whose name another user of the account owns ([9e18e93](https://github.com/smarter-sh/smarter/commit/9e18e9350eaacd81a4c92c7add412c559961d708)), closes [#1132](https://github.com/smarter-sh/smarter/issues/1132) [#1133](https://github.com/smarter-sh/smarter/issues/1133) [#1132](https://github.com/smarter-sh/smarter/issues/1132) [#1133](https://github.com/smarter-sh/smarter/issues/1133)
+* **secret:** name a Secret as "Secret <name>" in every receiver's log message ([f0e0b6b](https://github.com/smarter-sh/smarter/commit/f0e0b6b428568f37145c12d37504702eb6c9b6af)), closes [#1135](https://github.com/smarter-sh/smarter/issues/1135) [#1135](https://github.com/smarter-sh/smarter/issues/1135)
+
+## [1.0.13](https://github.com/smarter-sh/smarter/compare/v1.0.12...v1.0.13) (2026-12-01)
+
+### Bug Fixes
+
+* **dashboard:** end open log streams when the server shuts down ([ee92d4a](https://github.com/smarter-sh/smarter/commit/ee92d4ad5652c5464f7e4ae08d40e4a00b7dbbdb))
+* **drf:** log the api key owner by user id, not by username, in token authentication ([1f1d24e](https://github.com/smarter-sh/smarter/commit/1f1d24e17e397707b83e5cb332660694c4ab3c60)), closes [#1056](https://github.com/smarter-sh/smarter/issues/1056) [#1070](https://github.com/smarter-sh/smarter/issues/1070) [#1124](https://github.com/smarter-sh/smarter/issues/1124)
+* **helm:** size the api apart from the workers with api.replicaCount ([c9866b2](https://github.com/smarter-sh/smarter/commit/c9866b29a6eec78d6be379cce5d918b2b32c6d9e))
+* **infrastructure:** name why kubectl could not read the namespace ([0c7ccc0](https://github.com/smarter-sh/smarter/commit/0c7ccc0e66ded2e4967c2380dc91ad017debf7be))
+* **settings:** don't warn about SMTP in pods that send no email ([72b55e8](https://github.com/smarter-sh/smarter/commit/72b55e8a15552b1cc623bc4ebdb9ae76ecad87b7)), closes [#1069](https://github.com/smarter-sh/smarter/issues/1069)
+
+### Refactoring
+
+* **settings:** move overrides and utils into a utils package ([e4e4fd2](https://github.com/smarter-sh/smarter/commit/e4e4fd2c943118f7df45e3ce5df3949f13f16a11))
+* **settings:** rename the applications and database modules ([76005a5](https://github.com/smarter-sh/smarter/commit/76005a5cf0e6e8aeefff27678ee1af257e55ab7f))
+* **settings:** split base.py into a package of modules by subject ([322e2e7](https://github.com/smarter-sh/smarter/commit/322e2e7c878ae94cce732aabf8d442aeaefac49e))
+
+## [1.0.13-alpha.5](https://github.com/smarter-sh/smarter/compare/v1.0.13-alpha.4...v1.0.13-alpha.5) (2026-12-01)
+
+### Bug Fixes
+
+* **infrastructure:** name why kubectl could not read the namespace ([0c7ccc0](https://github.com/smarter-sh/smarter/commit/0c7ccc0e66ded2e4967c2380dc91ad017debf7be))
+
+## [1.0.13-alpha.4](https://github.com/smarter-sh/smarter/compare/v1.0.13-alpha.3...v1.0.13-alpha.4) (2026-12-01)
+
+### Bug Fixes
+
+* **settings:** don't warn about SMTP in pods that send no email ([72b55e8](https://github.com/smarter-sh/smarter/commit/72b55e8a15552b1cc623bc4ebdb9ae76ecad87b7)), closes [#1069](https://github.com/smarter-sh/smarter/issues/1069)
+
+## [1.0.13-alpha.3](https://github.com/smarter-sh/smarter/compare/v1.0.13-alpha.2...v1.0.13-alpha.3) (2026-12-01)
+
+### Bug Fixes
+
+* **dashboard:** end open log streams when the server shuts down ([ee92d4a](https://github.com/smarter-sh/smarter/commit/ee92d4ad5652c5464f7e4ae08d40e4a00b7dbbdb))
+
+## [1.0.13-alpha.2](https://github.com/smarter-sh/smarter/compare/v1.0.13-alpha.1...v1.0.13-alpha.2) (2026-12-01)
+
+### Bug Fixes
+
+* **drf:** log the api key owner by user id, not by username, in token authentication ([1f1d24e](https://github.com/smarter-sh/smarter/commit/1f1d24e17e397707b83e5cb332660694c4ab3c60)), closes [#1056](https://github.com/smarter-sh/smarter/issues/1056) [#1070](https://github.com/smarter-sh/smarter/issues/1070) [#1124](https://github.com/smarter-sh/smarter/issues/1124)
+
+## [1.0.13-alpha.1](https://github.com/smarter-sh/smarter/compare/v1.0.12...v1.0.13-alpha.1) (2026-11-30)
+
+### Bug Fixes
+
+* **helm:** size the api apart from the workers with api.replicaCount ([c9866b2](https://github.com/smarter-sh/smarter/commit/c9866b29a6eec78d6be379cce5d918b2b32c6d9e))
+
+### Refactoring
+
+* **settings:** move overrides and utils into a utils package ([e4e4fd2](https://github.com/smarter-sh/smarter/commit/e4e4fd2c943118f7df45e3ce5df3949f13f16a11))
+* **settings:** rename the applications and database modules ([76005a5](https://github.com/smarter-sh/smarter/commit/76005a5cf0e6e8aeefff27678ee1af257e55ab7f))
+* **settings:** split base.py into a package of modules by subject ([322e2e7](https://github.com/smarter-sh/smarter/commit/322e2e7c878ae94cce732aabf8d442aeaefac49e))
+
+## [1.0.12](https://github.com/smarter-sh/smarter/compare/v1.0.11...v1.0.12) (2026-11-30)
+
+### Bug Fixes
+
+* **helm:** rename smarter-smarter-job-db-init to smarter-job-init ([ca7a647](https://github.com/smarter-sh/smarter/commit/ca7a6476d61a37275148eb35dbfc72da6a4cbb0e))
+* **settings:** log what each pod was given and how it authenticates ([6733983](https://github.com/smarter-sh/smarter/commit/67339832b9ab578f86d09d8e295e76136894e96b))
+
+### Performance
+
+* **helm:** size the memory requests to measured use ([c85483c](https://github.com/smarter-sh/smarter/commit/c85483ca235708acc80b94b8276e28ac0615d328)), closes [#1118](https://github.com/smarter-sh/smarter/issues/1118)
+
+## [1.0.12-alpha.3](https://github.com/smarter-sh/smarter/compare/v1.0.12-alpha.2...v1.0.12-alpha.3) (2026-11-30)
+
+### Bug Fixes
+
+* **settings:** log what each pod was given and how it authenticates ([6733983](https://github.com/smarter-sh/smarter/commit/67339832b9ab578f86d09d8e295e76136894e96b))
+
+## [1.0.12-alpha.2](https://github.com/smarter-sh/smarter/compare/v1.0.12-alpha.1...v1.0.12-alpha.2) (2026-11-30)
+
+### Performance
+
+* **helm:** size the memory requests to measured use ([c85483c](https://github.com/smarter-sh/smarter/commit/c85483ca235708acc80b94b8276e28ac0615d328)), closes [#1118](https://github.com/smarter-sh/smarter/issues/1118)
+
+## [1.0.12-alpha.1](https://github.com/smarter-sh/smarter/compare/v1.0.11...v1.0.12-alpha.1) (2026-11-30)
+
+### Bug Fixes
+
+* **helm:** rename smarter-smarter-job-db-init to smarter-job-init ([ca7a647](https://github.com/smarter-sh/smarter/commit/ca7a6476d61a37275148eb35dbfc72da6a4cbb0e))
+
 ## [1.0.11](https://github.com/smarter-sh/smarter/compare/v1.0.10...v1.0.11) (2026-11-29)
 
 ### Bug Fixes

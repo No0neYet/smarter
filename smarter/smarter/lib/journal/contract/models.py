@@ -87,6 +87,7 @@ SAMJournalApiCommand = Literal[
     "whoami",
     "resources",
     "documents",
+    "passthrough",
 ]
 """A journal entry's ``command``: the choices of ``SAMJournal.command``.
 
@@ -188,6 +189,25 @@ class SAMJournalApiErrorResponse(SAMJournalApiModel):
         """
         exclude = None if include_stack_trace else {"error": {"stacktrace"}}
         return self.model_dump(mode="json", exclude=exclude)
+
+    def with_note(self, note: Optional[str]) -> "SAMJournalApiErrorResponse":
+        """
+        A copy of the error response whose description starts with a note for the client.
+
+        The note is meant for the person who reads the response, e.g. where to report a bug, and is
+        left out of the log, where it adds nothing and where Grafana Alloy redacts its email address
+        as personal data.
+
+        :param note: The note, or None for an unchanged copy.
+        :returns: The copy.
+        """
+        if not note:
+            return self.model_copy(deep=True)
+        description = note
+        if self.error.description:
+            description = f"{note} {self.error.description}"
+        error = self.error.model_copy(update={"description": description})
+        return self.model_copy(update={"error": error})
 
 
 class SAMJournalApiResponse(SAMJournalApiEnvelope):

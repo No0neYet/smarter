@@ -39,7 +39,7 @@ env:
   AWS_REGION: "us-east-1"
   # ///////////////////////////////////////////////////////////////////////////////////////////////
   # DJANGO_<SETTING> overrides the Django setting <SETTING>, e.g. DJANGO_SESSION_COOKIE_AGE: "3600", after
-  # everything in smarter/smarter/settings/ (smarter.settings.overrides). A JSON value sets a list or a dict.
+  # everything in smarter/smarter/settings/ (smarter.settings.utils.overrides). A JSON value sets a list or a dict.
   # WARNING: each one is a hammer. It replaces Smarter's value outright, and nothing derived from the
   # old value is computed again. Only the type is checked, never the meaning: a wrong value can stop
   # every pod, or quietly weaken the platform's security. Prefer a SMARTER_* variable where one exists,
@@ -133,7 +133,7 @@ env:
 
   SMARTER_SUBSYSTEM_CACHE_CHAT_EXPIRATION: "5"
   SMARTER_SUBSYSTEM_CACHE_EXPIRATION: "60"
-  SMARTER_SUBSYSTEM_CACHE_LISTVIEW_EXPIRATION: "3600"
+  SMARTER_SUBSYSTEM_CACHE_LISTVIEW_EXPIRATION: "86400"
   SMARTER_SUBSYSTEM_CACHE_LLM_CLIENT_EXPIRATION: "300"
   # The Kubernetes cluster that hosts the platform (e.g. its EKS cluster on AWS), where Smarter deploys
   # LLMClients and LLMHosts. SMARTER_SUBSYSTEM_K8S_NAMESPACE, left out, is the release's namespace.
@@ -184,9 +184,11 @@ env:
 
   SMARTER_APP_CONNECTION_ENABLE: true
 
+  # customdomain: custom domains, which LLMClients serve on.
+  SMARTER_APP_CUSTOMDOMAIN_ENABLE: true
+
   # dashboard: the web console's own features.
   SMARTER_APP_DASHBOARD_MANIFEST_DROPZONE_ENABLE: true
-  SMARTER_APP_DASHBOARD_PASSTHROUGH_PROMPT_ENABLE: true
   SMARTER_APP_DASHBOARD_SERVER_LOGS_ENABLE: true
   SMARTER_APP_DASHBOARD_WEB_CONSOLE_TERMINAL_ENABLE: false
 
@@ -302,13 +304,9 @@ global:
   # The replicas of the platform's scalable Deployments: the api, the Celery worker, the tool worker,
   # the Extension worker and the egress proxy each start with this many pods, and their autoscalers
   # (hpa, keda) never scale them below it. Their maximums are their own (hpa.maxReplicas,
-  # keda.workers.<worker>.maxReplicas), so load still scales them out.
-  #   1: lite, the default. Long idle periods, at the lowest cost: one pod of each, which serves the
-  #      first request after a quiet week at once, and a burst waits for the autoscalers to add pods.
-  #      The api's rolling update then starts the new pod before it stops the old one.
-  #   3: production. Responsive under varying load, idle periods included: a class can arrive at
-  #      once without waiting for new pods, and a spot node's replacement leaves pods on other nodes.
-  # Beat (exactly one scheduler) and the infrastructure worker keep their own replicaCount.
+  # keda.workers.<worker>.maxReplicas), so load still scales them out. Suggested values:
+  #   1: (default) Good for environments with expected long idle periods. Ensures the lowest cost.
+  #   3: production. Guaranteed responsiveness under varying load conditions.
   replicaCount: 1
   image:
     pullPolicy: Always
@@ -358,6 +356,11 @@ global:
 # Smarter api (uvicorn web server) Configuration
 # -----------------------------------------------------------------------------
 api:
+  # The replicas of the api's Deployment, and its HorizontalPodAutoscaler's minimum (hpa.maxReplicas
+  # stays its maximum). Leave it empty for global.replicaCount, which also sizes the workers and the
+  # egress proxy. Set it to size the api alone, e.g. 2 api pods with global.replicaCount 1. The deploy
+  # workflow sets it from API_REPLICA_COUNT.
+  replicaCount: null
   # The number of uvicorn worker processes in each app pod (uvicorn --workers). Each worker
   # is a separate Python process that loads all of Django, about 300 MB at rest, and runs
   # Python on at most one core at a time, so give resources.limits.cpu at least one core per
@@ -402,11 +405,13 @@ api:
       # per pod, times global.replicaCount, reserved more than one node's CPU for pods that
       # sat idle.
       cpu: "250m"
-      # About 300 MB for the uvicorn worker (api.workers) at rest, plus headroom for the
-      # threads and buffers of requests in flight. The scheduler only places a pod on a
+      # About 340Mi for the uvicorn worker (api.workers), idle in production, plus headroom for
+      # the threads and buffers of requests in flight. The scheduler only places a pod on a
       # node with this much memory free, and the HorizontalPodAutoscaler measures memory
-      # utilization against it.
-      memory: "768Mi"
+      # utilization against it (hpa.targetMemoryUtilizationPercentage), so it is kept well
+      # above idle use: Python rarely returns memory, and a pod that has served requests
+      # would otherwise keep the app scaled out.
+      memory: "640Mi"
     limits:
       cpu: "2"
       memory: "2Gi"
@@ -417,8 +422,8 @@ api:
   # node (spot capacity, a node group at its max size), the new pod stays Pending and the
   # deploy never finishes. maxUnavailable: 1 lets it stop one old pod to make room, so the
   # deploy always completes, with one pod fewer than replicas for a minute or so at worst.
-  # Keep it at or below api.podDisruptionBudget.maxUnavailable. With global.replicaCount 1, the
-  # Deployment ignores it, and uses maxSurge 1 and maxUnavailable 0 (templates/deployment-api.yaml).
+  # Keep it at or below api.podDisruptionBudget.maxUnavailable. With one api pod (api.replicaCount, or
+  # global.replicaCount, 1), the Deployment ignores it, and uses maxSurge 1 and maxUnavailable 0 (templates/deployment-api.yaml).
   rollingUpdate:
     maxSurge: 1
     maxUnavailable: 1
@@ -447,11 +452,13 @@ service:
   port: 8000
   targetPort: 8000
 
-# Memory requests match what the processes use once they are running, because the
-# scheduler places pods by their requests. Requests below real use let it put too many
+# Memory requests match what the processes use once they are running, plus headroom, because
+# the scheduler places pods by their requests. Requests below real use let it put too many
 # pods on one node, which then runs out of memory, and the kubelet evicts the pods that
-# use the most memory above their requests. Each Celery worker process loads Django;
-# the infrastructure worker used about 1.1Gi with 4 of them, and beat about 380Mi.
+# use the most memory above their requests. Idle in production (v1.0.11), the worker used
+# about 590Mi, the infrastructure worker 400Mi, the tool worker 280Mi, the Extension worker
+# 310Mi and beat 270Mi. A task grows its process while it runs, and the infrastructure
+# worker's kubectl and aws cli count against its pod, so the limits stay well above them.
 worker:
   # How the worker runs its tasks (celery worker --pool), and how many at once (--concurrency).
   # prefork runs each task in a process of its own, forked from the worker's main process, which
@@ -465,7 +472,7 @@ worker:
   resources:
     requests:
       cpu: "250m"
-      memory: "1280Mi"
+      memory: "896Mi"
     limits:
       cpu: "1"
       memory: "2Gi"
@@ -486,7 +493,7 @@ workerInfrastructure:
   resources:
     requests:
       cpu: "250m"
-      memory: "1280Mi"
+      memory: "640Mi"
     limits:
       # 2, the minimum that Django settings recommend. Each of its 4 concurrent tasks runs kubectl and
       # the aws cli, which are CPU bound while they start, and slowed one another down on 1.
@@ -516,7 +523,7 @@ workerTools:
   resources:
     requests:
       cpu: "250m"
-      memory: "1Gi"
+      memory: "448Mi"
     limits:
       cpu: "1"
       memory: "2Gi"
@@ -534,7 +541,7 @@ workerTools:
     resources:
       requests:
         cpu: "100m"
-        memory: "512Mi"
+        memory: "448Mi"
       limits:
         cpu: "1"
         memory: "1Gi"
@@ -544,7 +551,7 @@ beat:
   resources:
     requests:
       cpu: "100m"
-      memory: "512Mi"
+      memory: "384Mi"
     limits:
       cpu: "500m"
       memory: "1Gi"
@@ -565,6 +572,10 @@ egressProxy:
   # ghcr.io/stripe/smokescreen, Stripe's own image (distroless, non-root), pinned by digest.
   image: "ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8"
   port: 4750
+  # The fewest proxy pods, whatever global.replicaCount is: every request of the app, the workers and
+  # the Jobs goes through the proxy, AWS's included, so one pod is a single point of failure. They are
+  # spread over nodes, with a PodDisruptionBudget (issue #1149).
+  minReplicas: 2
   # report: allow every host, and log the ones that allowedDomains doesn't list (stage 1, a week of
   # the live traffic's inventory). enforce: refuse them (stage 2).
   action: report
@@ -633,7 +644,7 @@ hpa:
   maxReplicas: 25
   targetCPUUtilizationPercentage: 75
   # Measured against api.resources.requests.memory. The uvicorn worker of an idle pod
-  # already uses about half of its 768Mi request, and Python rarely returns memory
+  # already uses about half of its 640Mi request, and Python rarely returns memory
   # to the operating system, so a lower target would keep the app scaled out after
   # the load is gone. Leave it empty to scale on CPU only.
   targetMemoryUtilizationPercentage: 90
@@ -968,11 +979,11 @@ redis:
     # Redis's ACL (smarter ADR-030, rule 8). Every pod but the tool worker is Redis's default user, whose
     # password is auth.existingSecret's, and which may do anything. The tool worker, which runs Extensions
     # and the requests that the LLM chooses, is the user tools, which may touch only:
-    #   ~tools_celery_task_queue*   its queue, and kombu's in-flight keys under it (settings/base.py)
+    #   ~tools_celery_task_queue*   its queue, and kombu's in-flight keys under it (settings/base/celery.py)
     #   ~celery-task-meta-*         the tool calls' results, which Celery reads before it writes
     #   %R~...extension:archive:*   Extensions' archives in the cache, read-only
     #   ~tools_cache:*              its own @cache_results cache, e.g. the robots.txt rules of a page
-    #                               fetch's redirects (CACHE_RESULTS["CACHE"] in settings/base.py)
+    #                               fetch's redirects (CACHE_RESULTS["CACHE"] in settings/base/cache.py)
     #   %W~stream:logs:*            the console's log streams, write-only, and the logs:* channels
     # and no command that lists keys or channels, whose names include sessions' keys. The Extension worker
     # (issue #1077), which runs Extensions' code, is the user extensions, with the same rules for its own
@@ -1102,12 +1113,15 @@ grafana:
 # ----------------------------------------------------------------------------
 # Pod logs: Loki stores them, Alloy collects them
 # ----------------------------------------------------------------------------
-# The last 72 hours of the logs of the app, the Celery workers, beat and MariaDB,
+# The last six months (183 days) of the logs of the app, the Celery workers, beat and MariaDB,
 # which the Smarter MCP Server's log tools search (smarter.apps.mcpserver.services.logs).
 #
 # - Loki runs as one pod (deploymentMode SingleBinary) with its chunks and index on
 #   its own gp3 volume. Nothing is sent to S3 or CloudWatch, which would add cost.
-#   Its compactor deletes logs older than limits_config.retention_period.
+#   Its compactor deletes logs older than limits_config.retention_period, which must
+#   equal LOG_RETENTION in smarter.apps.infrastructure.services.logs. Prod stores
+#   under 1 MiB of logs a day (2026-12), so six months, about 200 MiB, fit the
+#   10Gi volume many times over.
 # - Alloy runs as one pod, not a DaemonSet on every node. loki.source.kubernetes
 #   tails the logs through the Kubernetes api, so Alloy needs no host paths, and
 #   reads only its own namespace, with the Role in templates/role-alloy.yaml. Its
@@ -1149,10 +1163,14 @@ loki:
             prefix: loki_index_
             period: 24h
     limits_config:
-      retention_period: 72h
+      # 183 days, so that any six months of logs are always there.
+      retention_period: 4392h
       # Alloy can resend lines after a restart; older ones are already deleted.
-      reject_old_samples_max_age: 72h
-      max_query_lookback: 72h
+      reject_old_samples_max_age: 4392h
+      max_query_lookback: 4392h
+      # a query may span the whole retention, plus the five minutes of grace that
+      # LogQuery allows; Loki's default, 721h, is shorter than six months.
+      max_query_length: 4393h
     compactor:
       retention_enabled: true
       delete_request_store: filesystem
@@ -1310,10 +1328,14 @@ alloy:
           // already masked: mask_string() and SqlConnection.get_connection_string() write
           // masks that start with "*", e.g. "api_key": "****abcd" and mysql://user:******@host.
           // The word must not end a longer word, e.g. "tokenSecret": "<name>", which names a
-          // Smarter Secret (#990). A JSON null, true or false is matched outside the capture
-          // group, which stage.replace then leaves as it is, e.g. "apiKeySecret": null.
+          // Smarter Secret (#990). A JSON null, true or false, or Python's None, True or False,
+          // is matched outside the capture group, which stage.replace then leaves as it is, e.g.
+          // "apiKeySecret": null, or 'password': None in a dict's repr (#1143). So are the word
+          // Secret and a space, which a broker writes before a Secret's name, e.g.
+          // "spec.apiKey: Secret openai_api_key not found", and MySQL's "(using password: YES)"
+          // or "NO)" (#1186).
           stage.replace {
-            expression = "(?i)(?:^|[^a-z])(?:password|passwd|secret|api_key|apikey)[\"']?\\s*[:=]\\s*(?:(?:null|true|false)(?:[\\s,}\\]]|$)|[\"']?([^\\s\"',}*][^\\s\"',}]{3,}))"
+            expression = "(?i)(?:^|[^a-z])(?:password|passwd|secret|api_key|apikey)[\"']?\\s*[:=]\\s*(?:(?:null|none|true|false)(?:[\\s,}\\]]|$)|secret\\s|(?:yes|no)\\)|[\"']?([^\\s\"',}*][^\\s\"',}]{3,}))"
             replace    = "<redacted>"
           }
           stage.replace {

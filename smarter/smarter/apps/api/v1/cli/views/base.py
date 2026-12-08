@@ -53,6 +53,7 @@ from smarter.lib.manifest.broker import (
     SAMBrokerNotFoundError,
     SAMBrokerNotImplementedError,
     SAMBrokerNotReadyError,
+    SAMBrokerPermissionError,
     SAMBrokerReadOnlyError,
 )
 from smarter.lib.manifest.exceptions import SAMBadRequestError, SAMValidationError
@@ -66,7 +67,11 @@ BUG_REPORT = (
     f"This is a bug. Please contact {smarter_settings.platform_branding_support_email} "
     f"and/or report to {smarter_settings.repository_url}/issues."
 )
-"""The note that an error response's description ends with, when the error is a bug in the platform."""
+"""
+The note that starts the description of a 500 that the client receives: the error is a bug in the platform.
+
+It is sent to the client only, never logged. See :func:`bug_report_note`.
+"""
 
 
 class APIV1CLIViewError(SmarterException):
@@ -179,6 +184,7 @@ def http_status_for_exception(e: BaseException) -> int:
         isinstance(
             e,
             (
+                SAMBrokerPermissionError,
                 SmarterAPIV1CLIViewNotAuthenticatedError,
                 SmarterInvalidApiKeyError,
                 SmarterTokenError,
@@ -186,8 +192,10 @@ def http_status_for_exception(e: BaseException) -> int:
                 AuthenticationFailed,
             ),
         )
-        or type(e) is AttributeError
-    ):  # can be raised by a django admin decorator if request or request.user is None
+        # a bare AttributeError is raised by a django admin decorator if request or request.user is None.
+        # its exact type, not isinstance(): Django's RelatedObjectDoesNotExist is also an AttributeError.
+        or type(e) is AttributeError  # pylint: disable=unidiomatic-typecheck
+    ):
         return HTTPStatus.FORBIDDEN.value
     if client_error_in(e) is not None:
         return HTTPStatus.BAD_REQUEST.value
@@ -222,8 +230,9 @@ def describe_exception(e: BaseException, status: int) -> Optional[str]:
     """
     The error description that is returned to the client, or None for the exception's own message.
 
-    A 500 is a bug, so its description asks for a bug report. A client error describes what the
-    client did wrong, including the validation error that caused it, if any.
+    A 500 names the exception's class; its bug report note is added to the client's response
+    only (see :func:`bug_report_note`). A client error describes what the client did wrong,
+    including the validation error that caused it, if any.
     """
     client_error = client_error_in(e)
     if isinstance(e, (PydanticValidationError, DjangoValidationError)):
@@ -235,8 +244,24 @@ def describe_exception(e: BaseException, status: int) -> Optional[str]:
     else:
         return None
     if status == HTTPStatus.INTERNAL_SERVER_ERROR.value:
-        description = f"{type(e)}: {BUG_REPORT} {description}"
+        description = f"{type(e)}: {description}"
     return description
+
+
+def bug_report_note(status: int) -> Optional[str]:
+    """
+    The note that asks the client for a bug report, for a 500, or None.
+
+    It goes to the client only, as the error response's ``client_note``, and never into the log:
+    the log already has the traceback, and Grafana Alloy redacts the support email address in it
+    as personal data (#1144).
+
+    :param status: The http status of the error response.
+    :returns: :data:`BUG_REPORT` for a 500, otherwise None.
+    """
+    if status == HTTPStatus.INTERNAL_SERVER_ERROR.value:
+        return BUG_REPORT
+    return None
 
 
 class CliBaseApiView(APIView, SmarterRequestMixin):
@@ -855,4 +880,5 @@ class CliBaseApiView(APIView, SmarterRequestMixin):
                 status=status,
                 stack_trace=traceback.format_exc(),
                 description=description,
+                client_note=bug_report_note(status),
             )

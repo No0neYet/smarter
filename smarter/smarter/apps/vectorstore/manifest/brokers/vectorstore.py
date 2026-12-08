@@ -30,6 +30,7 @@ from django.utils.datastructures import MultiValueDict
 from rest_framework.serializers import ModelSerializer
 
 from smarter.apps.account.caching import smarter_cached_objects
+from smarter.apps.account.utils.hierarchy import resolve_by_name_or_none
 from smarter.apps.api.v1.contract.models import CliApiDocuments
 from smarter.apps.connection.models import ApiConnection
 from smarter.apps.llmtool.plugin.safe_http import SafeHttpError
@@ -196,13 +197,10 @@ class SAMVectorstoreBroker(AbstractBroker[VectorstoreMeta, VectorstoreMeta]):
         return self._vectorstore
 
     def owned_vectorstore(self, command: SmarterJournalCliCommands) -> VectorstoreMeta:
-        """The Vectorstore, if the user is staff and owns it."""
+        """The Vectorstore, if the user is a superuser."""
         if not self.user_profile:
             raise SAMBrokerNotReadyError("user_profile is not set.", thing=self.kind, command=command)
-        if not (self.user_profile.user.is_staff or self.user_profile.user.is_superuser):
-            raise SAMVectorstoreBrokerError(
-                f"Only account admins may {command.value} a {self.kind}.", thing=self.kind, command=command
-            )
+        self.constrain_to_superuser(command)
         vectorstore = self.vectorstore
         if vectorstore is None or (
             vectorstore.user_profile_id != self.user_profile.pk  # type: ignore[attr-defined]
@@ -215,13 +213,15 @@ class SAMVectorstoreBroker(AbstractBroker[VectorstoreMeta, VectorstoreMeta]):
     # resolving names
     # -------------------------------------------------------------------------
     def resolve_provider(self, name: str) -> Provider:
-        """Spec.embeddings.provider: the user's own Provider, else the most recently updated one shared with them."""
+        """
+        Spec.embeddings.provider, the nearest: the user's own Provider, else their account's, else that of the nearest.
+
+        account that shares with theirs, ending with the built-in ones. See
+        :func:`smarter.apps.account.utils.hierarchy.resolve_by_name`.
+        """
         assert self.user_profile is not None
-        provider = Provider.objects.filter(name=name, user_profile=self.user_profile).first() or (
-            Provider.objects.filter(name=name)
-            .with_read_permission_for(self.user_profile.user)  # type: ignore[attr-defined]
-            .order_by("-updated_at")
-            .first()
+        provider: Optional[Provider] = resolve_by_name_or_none(
+            Provider.objects, name, self.user_profile  # type: ignore[arg-type]
         )
         if provider is None:
             raise SAMBrokerNotFoundError(
@@ -232,15 +232,16 @@ class SAMVectorstoreBroker(AbstractBroker[VectorstoreMeta, VectorstoreMeta]):
         return provider
 
     def resolve_connection(self, name: Optional[str]) -> Optional[ApiConnection]:
-        """Spec.connection: the user's own ApiConnection, else one shared with them."""
+        """
+        Spec.connection, the nearest: the user's own ApiConnection, else their account's, else that of the nearest.
+
+        account that shares with theirs. See :func:`smarter.apps.account.utils.hierarchy.resolve_by_name`.
+        """
         if not name:
             return None
         assert self.user_profile is not None
-        connection = ApiConnection.objects.filter(name=name, user_profile=self.user_profile).first() or (
-            ApiConnection.objects.filter(name=name)
-            .with_read_permission_for(self.user_profile.user)  # type: ignore[attr-defined]
-            .order_by("-updated_at")
-            .first()
+        connection: Optional[ApiConnection] = resolve_by_name_or_none(
+            ApiConnection.objects, name, self.user_profile  # type: ignore[arg-type]
         )
         if connection is None:
             raise SAMBrokerNotFoundError(
@@ -472,10 +473,7 @@ class SAMVectorstoreBroker(AbstractBroker[VectorstoreMeta, VectorstoreMeta]):
             )
         if not self.user_profile:
             raise SAMBrokerNotReadyError("user_profile is not set.", thing=self.kind, command=command)
-        if not (self.user_profile.user.is_staff or self.user_profile.user.is_superuser):
-            raise SAMVectorstoreBrokerError(
-                f"Only account admins may apply a {self.kind}.", thing=self.kind, command=command
-            )
+        self.constrain_to_superuser(command)
         spec = self.manifest.spec
         provider = self.resolve_provider(spec.embeddings.provider)
         connection = self.resolve_connection(spec.connection)
@@ -782,7 +780,7 @@ class SAMVectorstoreBroker(AbstractBroker[VectorstoreMeta, VectorstoreMeta]):
         command = SmarterJournalCliCommands(self.logs.__name__)
         vectorstore = self.owned_vectorstore(command)
         logs = VectorstoreService(vectorstore).backend.logs() if vectorstore.is_self_hosted else None
-        return self.json_response_ok(command=command, data={"logs": logs or ""})
+        return self.json_response_logs(logs or "")
 
 
 __all__ = ["SAMVectorstoreBroker", "SAMVectorstoreBrokerError"]

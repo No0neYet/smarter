@@ -289,7 +289,7 @@ and gives every decorated function an `.invalidate(*args)`. Its logger is
 `cache_results.decorators`. A change to the decorator itself is made in the
 cache-results repository, released, and then picked up here by bumping the pin.
 The package depends only on Django: never add a dependency to it. Smarter adapts
-it through the `CACHE_RESULTS` setting in `settings/base.py`, which names the
+it through the `CACHE_RESULTS` setting in `settings/base/cache.py`, which names the
 package's colored `cache_results.colors.log_prefix` and Smarter's own hooks in
 `smarter/smarter/lib/cache/hooks.py` (waffle-switched logging, Pydantic
 arguments): the only cache code left in Smarter. Outside tests, only the cache
@@ -352,7 +352,7 @@ and only inside functions.
   tool that writes, or whose result depends on who calls it.
 - **A conversation's first message** has its answer cached by
   `provider/services/text_completion/lib/prompt_cache.py`, only when every tool
-  it called is cacheable, as `OpenAISmarterClient.tool_call_is_cacheable()`
+  it called is cacheable, as `OpenAICompatibleHarness.tool_call_is_cacheable()`
   decides. A new kind of tool must be added there.
 - A test that calls the same tool twice with the same arguments gets the cached
   result the second time: give each test its own arguments, or invalidate.

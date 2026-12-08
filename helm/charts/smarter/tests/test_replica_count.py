@@ -1,8 +1,8 @@
 """
-Tests of global.replicaCount, the one setting that sizes the platform's scalable Deployments.
+Tests of global.replicaCount, which sizes the platform's scalable Deployments, and api.replicaCount, which sizes the api alone.
 
 The api, the Celery worker, the tool worker, the Extension worker and the egress proxy start with
-global.replicaCount pods, and their autoscalers, the api's and the worker's HorizontalPodAutoscalers or
+global.replicaCount pods, the egress proxy never fewer than egressProxy.minReplicas (2, issue #1149), and their autoscalers, the api's and the worker's HorizontalPodAutoscalers or
 the workers' KEDA ScaledObjects, never scale them below it. 1, the default, is the lite deployment; 3 is
 the production one. Beat and the infrastructure worker keep one replica. These tests render the chart at
 1 and at 3, and check every Deployment and autoscaler, the api's rolling update at 1, and that the deploy
@@ -36,6 +36,9 @@ SCALED = (
     f"{APP_NAME}-egress-proxy",
 )
 """The Deployments that global.replicaCount sizes."""
+
+PROXY = f"{APP_NAME}-egress-proxy"
+"""The egress proxy, which runs at least egressProxy.minReplicas pods."""
 
 SINGLE = (f"{APP_NAME}-beat", f"{APP_NAME}-worker-infrastructure")
 """The Deployments that keep one replica, whatever global.replicaCount is."""
@@ -76,10 +79,16 @@ class TestLite(unittest.TestCase):
         cls.deployments = workloads(cls.documents)
 
     def test_one_replica_of_each(self):
-        """Every scalable Deployment, and Beat and the infrastructure worker, run one pod."""
+        """Every scalable Deployment but the egress proxy, and Beat and the infrastructure worker, run one pod."""
         for name in SCALED + SINGLE:
+            if name == PROXY:
+                continue
             with self.subTest(deployment=name):
                 self.assertEqual(replicas(self.deployments[name]), 1)
+
+    def test_two_egress_proxies(self):
+        """The egress proxy runs egressProxy.minReplicas, 2, pods: one would be a single point of failure (#1149)."""
+        self.assertEqual(replicas(self.deployments[PROXY]), 2)
 
     def test_autoscalers_from_one(self):
         """The api's and the worker's HorizontalPodAutoscalers scale from one pod."""
@@ -131,6 +140,58 @@ class TestProduction(unittest.TestCase):
 
 
 @needs_helm
+class TestApiAlone(unittest.TestCase):
+    """Api.replicaCount sizes the api apart from the workers and the egress proxy."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.documents = render({**ENABLED, "api": {"replicaCount": 2}})
+        cls.deployments = workloads(cls.documents)
+
+    def test_two_api_pods(self):
+        """The api runs two pods, and its HorizontalPodAutoscaler never goes below two."""
+        self.assertEqual(replicas(self.deployments[f"{APP_NAME}-api"]), 2)
+        autoscalers = documents_of_kind(self.documents, "HorizontalPodAutoscaler")
+        self.assertEqual(field(autoscalers[f"{APP_NAME}-api"], "minReplicas"), 2)
+
+    def test_the_others_keep_global_replica_count(self):
+        """The workers, and the worker's autoscaler, keep global.replicaCount, 1."""
+        for name in SCALED:
+            if name in (f"{APP_NAME}-api", PROXY):
+                continue
+            with self.subTest(deployment=name):
+                self.assertEqual(replicas(self.deployments[name]), 1)
+        autoscalers = documents_of_kind(self.documents, "HorizontalPodAutoscaler")
+        self.assertEqual(field(autoscalers[f"{APP_NAME}-worker"], "minReplicas"), 1)
+
+    def test_the_api_rolls_with_its_own_settings(self):
+        """With two api pods, the api's rolling update is api.rollingUpdate's."""
+        strategy = rolling_update(self.deployments[f"{APP_NAME}-api"])
+        self.assertIn("maxUnavailable: 1", strategy)
+
+
+@needs_helm
+class TestApiOne(unittest.TestCase):
+    """Api.replicaCount 1 keeps one api pod, and its safe rollout, under global.replicaCount 3."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.documents = render({**ENABLED, "global": {"replicaCount": 3}, "api": {"replicaCount": 1}})
+        cls.deployments = workloads(cls.documents)
+
+    def test_one_api_pod_three_workers(self):
+        """The api runs one pod, the worker three."""
+        self.assertEqual(replicas(self.deployments[f"{APP_NAME}-api"]), 1)
+        self.assertEqual(replicas(self.deployments[f"{APP_NAME}-worker"]), 3)
+
+    def test_the_only_api_pod_stays_up_during_a_deploy(self):
+        """With one api pod, a deploy starts the new pod before it stops the old one."""
+        strategy = rolling_update(self.deployments[f"{APP_NAME}-api"])
+        self.assertIn("maxSurge: 1", strategy)
+        self.assertIn("maxUnavailable: 0", strategy)
+
+
+@needs_helm
 class TestProductionWithKeda(unittest.TestCase):
     """With KEDA, each worker's ScaledObject scales from three, except the infrastructure worker's."""
 
@@ -166,6 +227,20 @@ class TestDeployAction(unittest.TestCase):
         text = WORKFLOW_PATH.read_text(encoding="utf-8")
         self.assertRegex(text, r'\n  REPLICA_COUNT: "\d+"\n')
         self.assertIn("replica-count: ${{ env.REPLICA_COUNT }}", text)
+
+    def test_the_action_sets_api_replica_count(self):
+        """The action's api-replica-count input, or replica-count when it is empty, becomes api.replicaCount."""
+        text = ACTION_PATH.read_text(encoding="utf-8")
+        self.assertRegex(
+            text, r'\n  api-replica-count:\n    description: "[^"]+"\n    required: false\n    default: ""\n'
+        )
+        self.assertIn("--set api.replicaCount=${{ inputs.api-replica-count || inputs.replica-count }}", text)
+
+    def test_the_workflow_passes_its_api_replica_count(self):
+        """Deploy.yml's API_REPLICA_COUNT reaches the action."""
+        text = WORKFLOW_PATH.read_text(encoding="utf-8")
+        self.assertRegex(text, r'\n  API_REPLICA_COUNT: "\d*"\n')
+        self.assertIn("api-replica-count: ${{ env.API_REPLICA_COUNT }}", text)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,9 @@ A repository may also give its folders owners, in its ``owners.yaml``
 
 import copy
 import io
+import logging as std_logging
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from typing import Optional
@@ -70,6 +72,10 @@ MANIFEST_EXTENSIONS = (".yaml", ".yml", TEMPLATE_EXTENSION)
 
 Other files, e.g. a README, are ignored.
 """
+SMARTER_API_VERSION_LINE = re.compile(r"""^\s*apiVersion:\s*["']?smarter\.sh/""", re.MULTILINE)
+"""A line that declares a Smarter manifest's ``apiVersion``, found in a file that isn't valid YAML."""
+KIND_LINE = re.compile(r"""^kind:\s*["']?(?P<kind>[A-Za-z][A-Za-z0-9]*)""", re.MULTILINE)
+"""A manifest's top-level ``kind`` line, found in a file that isn't valid YAML."""
 IGNORE_FILE = ".smarterignore"
 """A repository's list of the files that are never applied, as gitignore-style patterns, at its root.
 
@@ -112,11 +118,65 @@ class RepositoryManifest:
     """The manifest's ``metadata.name``."""
     manifest: SmarterDictType
     """The manifest, with a template's placeholders filled in."""
+    error: Optional[str] = None
+    """Why the file can't be applied, e.g. it is a Smarter manifest that isn't valid YAML, or None.
+
+    Such a manifest fails when it is applied, with this error, and the others are applied.
+    """
 
     @property
     def rank(self) -> int:
         """The position of the manifest's kind in :meth:`SAMKinds.apply_order() <smarter_types.kinds.SAMKinds.apply_order>`."""
         return SAMKinds.apply_rank(self.kind)
+
+
+def yaml_error_message(error: yaml.YAMLError) -> str:
+    """
+    Return a parser's error in one line, with where in the file it is.
+
+    e.g. ``line 51, column 40: while parsing a block mapping, expected <block end>, but found '<scalar>'``.
+
+    PyYAML's own message spans several lines, and quotes the file.
+
+    :param error: The parser's error.
+    :returns: The message.
+    :rtype: str
+    """
+    if not isinstance(error, yaml.MarkedYAMLError):
+        message = " ".join(str(error).split())
+        return message
+    parts: list[str] = []
+    if error.context:
+        parts.append(error.context)
+    if error.problem:
+        parts.append(error.problem)
+    problem = ", ".join(parts)
+    if not problem:
+        problem = "it can't be parsed"
+    mark = error.problem_mark
+    if mark is None:
+        return problem
+    message = f"line {mark.line + 1}, column {mark.column + 1}: {problem}"
+    return message
+
+
+def template_error_message(error: Exception) -> str:
+    """
+    Return why a manifest template's placeholders can't be filled in, in one line.
+
+    e.g. ``it names the placeholder ${domain}, which has no value``.
+
+    :param error: The error of :func:`~smarter.lib.manifest.template.render_manifest_template`: a ``KeyError``
+        for a placeholder that has no value, or a ``ValueError`` for a ``$`` that isn't a placeholder.
+    :returns: The message.
+    :rtype: str
+    """
+    if isinstance(error, KeyError) and error.args:
+        name = error.args[0]
+        message = f"it names the placeholder ${{{name}}}, which has no value"
+        return message
+    message = " ".join(str(error).split())
+    return message
 
 
 # pylint: disable=E1101
@@ -148,6 +208,11 @@ class RepositoryLoader(SmarterCommand):
     verbose: bool = False
     skip_missing_references: bool = False
     commit: Optional[str] = None
+    client_error_log_level: int = std_logging.WARNING
+    """The level at which :meth:`apply` logs a manifest that failed by the client's error, e.g. a permission or.
+
+    validation error: one that the cli api answers with a 4xx. Any other failure is logged at ERROR.
+    """
     """The commit of the clone, from :meth:`head_commit`, or None if it is not known."""
     skipped: set[str]
     """The manifests, by file, that :meth:`apply` skipped, because they name a resource that doesn't exist."""
@@ -308,28 +373,117 @@ class RepositoryLoader(SmarterCommand):
                 if ignore_spec is not None and ignore_spec.match_file(path):
                     ignored += 1
                     continue
-                with open(filespec, encoding="utf-8") as f:
-                    text = f.read()
-                if file.endswith(TEMPLATE_EXTENSION):
-                    text = render_manifest_template(text)
-                manifest = yaml.safe_load(text)
-                if (
-                    not isinstance(manifest, dict)
-                    or not str(manifest.get("apiVersion", "")).startswith("smarter.sh/")
-                    or not manifest.get("kind")
-                ):
-                    self.stdout.write(self.style.WARNING(f"Skipped {path}: it is not a Smarter manifest."))
-                    continue
-                metadata = manifest.get("metadata") or {}
-                name = str(metadata.get("name", ""))
-                retval.append(
-                    RepositoryManifest(
-                        path=path, filespec=filespec, kind=str(manifest["kind"]), name=name, manifest=manifest
-                    )
-                )
+                item = self.read_manifest(path, filespec)
+                if item is not None:
+                    retval.append(item)
         if ignored:
             self.stdout.write(f"Ignored {ignored} files that the repository's {IGNORE_FILE} lists.")
         return sorted(retval, key=self.apply_order_key)
+
+    def read_manifest(self, path: str, filespec: str) -> Optional[RepositoryManifest]:
+        """
+        Read one file of the repository, and return its manifest, or None if it isn't a Smarter manifest.
+
+        A repository may keep other YAML next to its manifests, e.g. a Helm chart's templates, a GitHub
+        Actions workflow, or a Kubernetes manifest's ``.yaml.tpl`` with placeholders of its own, which may not
+        even be valid YAML. Such a file is skipped. A file that isn't valid YAML, or a template whose
+        placeholders can't be filled in, but has a Smarter ``apiVersion`` line, is a broken manifest: it is
+        returned with its :attr:`~RepositoryManifest.error`, so that it fails, with its path and what is
+        wrong, and the rest of the repository is applied.
+
+        :param path: The file, relative to the repository's root.
+        :param filespec: The file's absolute path in the clone.
+        :returns: The manifest, or None if the file is skipped.
+        :rtype: Optional[RepositoryManifest]
+        """
+        with open(filespec, encoding="utf-8") as f:
+            text = f.read()
+        if filespec.endswith(TEMPLATE_EXTENSION):
+            try:
+                text = render_manifest_template(text)
+            except (KeyError, ValueError) as e:
+                return self.unrenderable_template(path, filespec, text, e)
+        try:
+            manifest = yaml.safe_load(text)
+        except yaml.YAMLError as e:
+            return self.unparsable_manifest(path, filespec, text, e)
+        if not isinstance(manifest, dict):
+            self.stdout.write(self.style.WARNING(f"Skipped {path}: it is not a Smarter manifest."))
+            return None
+        api_version = str(manifest.get("apiVersion", ""))
+        kind = manifest.get("kind")
+        if not api_version.startswith("smarter.sh/") or not kind:
+            self.stdout.write(self.style.WARNING(f"Skipped {path}: it is not a Smarter manifest."))
+            return None
+        metadata = manifest.get("metadata") or {}
+        name = str(metadata.get("name", ""))
+        item = RepositoryManifest(path=path, filespec=filespec, kind=str(kind), name=name, manifest=manifest)
+        return item
+
+    def unparsable_manifest(
+        self, path: str, filespec: str, text: str, error: yaml.YAMLError
+    ) -> Optional[RepositoryManifest]:
+        """
+        Return a file that isn't valid YAML as a manifest that fails, if it is a Smarter manifest, or None to skip it.
+
+        :param path: The file, relative to the repository's root.
+        :param filespec: The file's absolute path in the clone.
+        :param text: The file's content, with a template's placeholders filled in.
+        :param error: The parser's error.
+        :returns: The manifest, with its :attr:`~RepositoryManifest.error`, or None if the file has no Smarter
+            ``apiVersion`` line.
+        :rtype: Optional[RepositoryManifest]
+        """
+        if SMARTER_API_VERSION_LINE.search(text) is None:
+            self.stdout.write(self.style.WARNING(f"Skipped {path}: it is not valid YAML, nor a Smarter manifest."))
+            return None
+        message = yaml_error_message(error)
+        item = self.broken_manifest(path, filespec, text, f"It is not valid YAML: {message}")
+        return item
+
+    def unrenderable_template(
+        self, path: str, filespec: str, text: str, error: Exception
+    ) -> Optional[RepositoryManifest]:
+        """
+        Return a template whose placeholders can't be filled in as a manifest that fails, or None to skip it.
+
+        A repository may keep templates that aren't of a Smarter manifest, e.g. a Kubernetes Ingress whose
+        ``${domain}`` is filled in by other code (issue #1140). Such a template is skipped. A Smarter manifest's
+        template that names a placeholder that has no value fails on its own.
+
+        :param path: The file, relative to the repository's root.
+        :param filespec: The file's absolute path in the clone.
+        :param text: The template, as the file holds it.
+        :param error: The error of :func:`~smarter.lib.manifest.template.render_manifest_template`.
+        :returns: The manifest, with its :attr:`~RepositoryManifest.error`, or None if the template has no Smarter
+            ``apiVersion`` line.
+        :rtype: Optional[RepositoryManifest]
+        """
+        if SMARTER_API_VERSION_LINE.search(text) is None:
+            self.stdout.write(self.style.WARNING(f"Skipped {path}: it is a template, but not of a Smarter manifest."))
+            return None
+        message = template_error_message(error)
+        item = self.broken_manifest(path, filespec, text, f"Its placeholders can't be filled in: {message}")
+        return item
+
+    @staticmethod
+    def broken_manifest(path: str, filespec: str, text: str, error: str) -> RepositoryManifest:
+        """
+        Return a Smarter manifest that can't be read as a manifest that fails, with the kind that its ``kind`` line names.
+
+        :param path: The file, relative to the repository's root.
+        :param filespec: The file's absolute path in the clone.
+        :param text: The file's content.
+        :param error: Why it can't be applied.
+        :returns: The manifest, with its :attr:`~RepositoryManifest.error`.
+        :rtype: RepositoryManifest
+        """
+        kind = ""
+        match = KIND_LINE.search(text)
+        if match is not None:
+            kind = match.group("kind")
+        item = RepositoryManifest(path=path, filespec=filespec, kind=kind, name="", manifest={}, error=error)
+        return item
 
     def apply_order_key(self, item: RepositoryManifest) -> tuple[int, int, str]:
         """
@@ -409,7 +563,7 @@ class RepositoryLoader(SmarterCommand):
                 )
         except SAMBrokerNotFoundError as exc:
             if not self.skip_missing_references:
-                logger.error("failed to apply %s: %s", filespec, exc)
+                self.log_failure(filespec, exc)
                 return f"{os.path.basename(filespec)}: {type(exc).__name__}: {exc}"
             # DEBUG, because the command's output below already says so, at the same moment.
             logger.debug("skipped %s: %s", filespec, exc)
@@ -424,11 +578,34 @@ class RepositoryLoader(SmarterCommand):
         # SystemExit: SmarterCommand.handle_completed_failure() exits when it is given an exception.
         # pylint: disable=broad-except
         except (Exception, SystemExit) as exc:
-            logger.error("failed to apply %s: %s", filespec, exc)
+            self.log_failure(filespec, exc)
             return f"{os.path.basename(filespec)}: {type(exc).__name__}: {exc}"
         if self.verbose:
             self.stdout.write(f"Applied {filespec}. {output.getvalue()}")
         return None
+
+    def log_failure(self, filespec: str, exc: BaseException) -> None:
+        """
+        Log a manifest that failed to apply, at a level that says whose error it was.
+
+        A failure that the cli api would answer with a 4xx, e.g. a permission, not-found or validation error, is the
+        manifest's or its user's error, which the platform handled: it is logged at
+        :attr:`client_error_log_level`. Anything else, e.g. an apply that answered 500, is the platform's, and is
+        logged at ERROR with the exception's class.
+
+        :param filespec: The manifest's path.
+        :param exc: The exception that the apply raised.
+        """
+        # imported here: the cli api's views import this app's models.
+        from smarter.apps.api.v1.cli.views.base import (  # pylint: disable=import-outside-toplevel
+            http_status_for_exception,
+        )
+
+        status = http_status_for_exception(exc)
+        if status < 500:
+            logger.log(self.client_error_log_level, "could not apply %s (%s): %s", filespec, status, exc)
+            return
+        logger.error("failed to apply %s: %s: %s", filespec, type(exc).__name__, exc)
 
     @staticmethod
     def is_staff_only(manifest: SmarterDictType) -> bool:
@@ -622,6 +799,32 @@ class RepositoryLoader(SmarterCommand):
             return f"it belongs to {user_profile.user.username}, who decides whether to deploy it."
         return None
 
+    def not_applied_reason(self, item: RepositoryManifest, user_profile: UserProfile) -> Optional[str]:
+        """
+        Return why a manifest is left out, or kept as it is, rather than applied, or None to apply it.
+
+        - Its kind is disabled on this platform.
+        - It is of a Budget that exists and lists no resources: see :meth:`is_existing_detached_budget`.
+        - It is of a staff-only LLMClient, and its owner isn't of the Smarter account.
+
+        :param item: The manifest.
+        :param user_profile: Its owner.
+        :returns: The sentence that the command writes, or None.
+        :rtype: Optional[str]
+        """
+        if not kind_is_enabled(item.kind):
+            return f"Skipped {item.path}: {item.kind} manifests are disabled on this platform."
+        if self.is_existing_detached_budget(item):
+            return (
+                f"Kept Budget {item.name} as it is ({item.path}): applying its manifest, which attaches it to "
+                "nothing, would detach the resources attached to it since it was created."
+            )
+        if item.kind != SAMKinds.LLM_CLIENT.value or not self.is_staff_only(item.manifest):
+            return None
+        if user_profile.account != smarter_cached_objects.smarter_account:
+            return f"Skipped {item.path}: a staff-only LLMClient belongs to the Smarter account only."
+        return None
+
     def apply_manifest(self, item: RepositoryManifest, user_profile: UserProfile, deploy: bool) -> list[str]:
         """
         Apply one manifest, as its owner, and deploy it if it is an LLMClient and ``deploy``.
@@ -633,20 +836,14 @@ class RepositoryLoader(SmarterCommand):
         :rtype: list[str]
         """
         failed: list[str] = []
+        if item.error is not None:
+            failed.append(f"{item.path}: {item.error}")
+            return failed
+        reason = self.not_applied_reason(item, user_profile)
+        if reason is not None:
+            self.stdout.write(reason)
+            return failed
         manifest = item.manifest
-        if not kind_is_enabled(item.kind):
-            self.stdout.write(f"Skipped {item.path}: {item.kind} manifests are disabled on this platform.")
-            return failed
-        if self.is_existing_detached_budget(item):
-            self.stdout.write(
-                f"Kept Budget {item.name} as it is ({item.path}): applying its manifest, which attaches it to "
-                "nothing, would detach the resources attached to it since it was created."
-            )
-            return failed
-        if item.kind == SAMKinds.LLM_CLIENT.value and self.is_staff_only(manifest):
-            if user_profile.account != smarter_cached_objects.smarter_account:
-                self.stdout.write(f"Skipped {item.path}: a staff-only LLMClient belongs to the Smarter account only.")
-                return failed
         if item.kind == SAMKinds.LLM_CLIENT.value:
             missing = self.missing_extensions(manifest.get("spec", {}).get("extensions") or [])
             if missing:

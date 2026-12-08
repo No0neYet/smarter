@@ -2,8 +2,9 @@
 """Smarter API LLMClient Manifest handler."""
 
 import datetime
+from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Iterator, List, Optional, Type
+from typing import List, Optional, Type
 
 from django.db import transaction
 from django.forms.models import model_to_dict
@@ -14,7 +15,7 @@ from taggit.managers import TaggableManager, _TaggableManager
 from smarter.apps.account.caching import smarter_cached_objects
 from smarter.apps.account.models import User
 from smarter.apps.account.utils import is_platform_staff, valid_resource_owners_for_user
-from smarter.apps.account.utils.hierarchy import resolve_by_name
+from smarter.apps.account.utils.hierarchy import resolve_by_name_or_none
 from smarter.apps.guardrail.models import Guardrail
 from smarter.apps.llmclient.manifest.models.llmclient.const import MANIFEST_KIND
 from smarter.apps.llmclient.manifest.models.llmclient.metadata import (
@@ -285,7 +286,7 @@ class SAMLLMClientBroker(AbstractBroker[LLMClient, LLMClient]):
         return llmclient
 
     @contextmanager
-    def forget_llmclient_on_failure(self) -> Iterator[None]:
+    def forget_llmclient_on_failure(self) -> Generator[None]:
         """
         Drop the broker's cached LLMClient when the block it wraps raises.
 
@@ -1109,16 +1110,15 @@ class SAMLLMClientBroker(AbstractBroker[LLMClient, LLMClient]):
             if self.manifest.spec.plugins:
                 for plugin_name in self.manifest.spec.plugins:
                     plugin_name = str(self.to_snake_case(plugin_name))
-                    try:
-                        plugin_meta = PluginMeta.objects.get(name=plugin_name, user_profile=self.user_profile)
-                    except PluginMeta.DoesNotExist as e:
+                    plugin_meta = self.resolve_plugin(plugin_name)
+                    if plugin_meta is None:
                         # the client's error, answered with a 404: not an error of the platform's.
                         logger.warning("did not find a Plugin named %s", plugin_name)
                         raise SAMBrokerNotFoundError(
-                            f"Plugin {plugin_name} not found for account {self.account.account_number if self.account else 'unknown'}",
+                            f"Plugin {plugin_name} not found, or not shared with {self.user_profile}",
                             thing=self.kind,
                             command=command,
-                        ) from e
+                        )
                     _, created = LLMClientPlugin.objects.get_or_create(llmclient=llmclient, plugin_meta=plugin_meta)
                     if created:
                         relations_changed = True
@@ -1264,6 +1264,26 @@ class SAMLLMClientBroker(AbstractBroker[LLMClient, LLMClient]):
         account = self.user_profile.account if self.user_profile else None
         return extension if extension.is_available_to(account) else None
 
+    def resolve_plugin(self, name: str) -> Optional[PluginMeta]:
+        """
+        Return the Plugin named ``name`` that this broker's user may use, the nearest.
+
+        Their own, else their account's, else that of the nearest account that shares with theirs, ending with the
+        Plugins of the Smarter admin user, e.g. Stackademy's, which every student may attach to an LLMClient of their
+        own. See :func:`smarter.apps.account.utils.hierarchy.resolve_by_name`: only the profile's account tree counts,
+        so an LLMClient's plugins don't depend on who wrote it.
+
+        :param name: The name of the Plugin.
+        :returns: The Plugin, or ``None`` if the user has none by that name.
+        :rtype: Optional[PluginMeta]
+        """
+        if not self.user_profile:
+            return None
+        retval: Optional[PluginMeta] = resolve_by_name_or_none(
+            PluginMeta.objects, name, self.user_profile  # type: ignore[arg-type]
+        )
+        return retval
+
     def resolve_guardrail(self, name: str) -> Optional[Guardrail]:
         """
         Return the Guardrail named ``name`` that this broker's user may use, the nearest.
@@ -1279,19 +1299,17 @@ class SAMLLMClientBroker(AbstractBroker[LLMClient, LLMClient]):
         """
         if not self.user_profile:
             return None
-        try:
-            retval: Optional[Guardrail] = resolve_by_name(
-                Guardrail.objects, name, self.user_profile  # type: ignore[arg-type]
-            )
-        except Guardrail.DoesNotExist:
-            return None
+        retval: Optional[Guardrail] = resolve_by_name_or_none(
+            Guardrail.objects, name, self.user_profile  # type: ignore[arg-type]
+        )
         return retval
 
     def resolve_mcpclient(self, name: str) -> Optional[MCPClient]:
         """
-        Return the MCPClient named ``name`` that this broker's user may use.
+        Return the MCPClient named ``name`` that this broker's user may use, the nearest.
 
-        The user's own MCPClient takes precedence over one that is shared with them.
+        Their own, else their account's, else that of the nearest account that shares with theirs. See
+        :func:`smarter.apps.account.utils.hierarchy.resolve_by_name`.
 
         :param name: The name of the MCPClient.
         :returns: The MCPClient, or ``None`` if the user has none by that name.
@@ -1299,21 +1317,17 @@ class SAMLLMClientBroker(AbstractBroker[LLMClient, LLMClient]):
         """
         if not self.user_profile:
             return None
-        own = MCPClient.objects.filter(name=name, user_profile=self.user_profile).first()
-        if own is not None:
-            return own
-        return (
-            MCPClient.objects.filter(name=name)
-            .with_read_permission_for(self.user_profile.user)  # type: ignore[attr-defined]
-            .order_by("-updated_at")
-            .first()
+        retval: Optional[MCPClient] = resolve_by_name_or_none(
+            MCPClient.objects, name, self.user_profile  # type: ignore[arg-type]
         )
+        return retval
 
     def resolve_vectorsearch(self, name: str) -> Optional[Vectorsearch]:
         """
-        Return the Vectorsearch named ``name`` that this broker's user may use.
+        Return the Vectorsearch named ``name`` that this broker's user may use, the nearest.
 
-        The user's own Vectorsearch takes precedence over one that is shared with them.
+        Their own, else their account's, else that of the nearest account that shares with theirs. See
+        :func:`smarter.apps.account.utils.hierarchy.resolve_by_name`.
 
         :param name: The name of the Vectorsearch.
         :returns: The Vectorsearch, or ``None`` if the user has none by that name.
@@ -1321,16 +1335,10 @@ class SAMLLMClientBroker(AbstractBroker[LLMClient, LLMClient]):
         """
         if not self.user_profile:
             return None
-        own = Vectorsearch.objects.filter(name=name, user_profile=self.user_profile).first()
-        if own is not None:
-            return own
-        shared = (
-            Vectorsearch.objects.filter(name=name)
-            .with_read_permission_for(self.user_profile.user)  # type: ignore[attr-defined]
-            .order_by("-updated_at")
-            .first()
+        retval: Optional[Vectorsearch] = resolve_by_name_or_none(
+            Vectorsearch.objects, name, self.user_profile  # type: ignore[arg-type]
         )
-        return shared
+        return retval
 
     def apply_vectorsearches(self, command: SmarterJournalCliCommands) -> bool:
         """
@@ -1446,7 +1454,7 @@ class SAMLLMClientBroker(AbstractBroker[LLMClient, LLMClient]):
         # where they are used.
         # pylint: disable=import-outside-toplevel
         from smarter.apps.api.v1.manifests.enum import SAMKinds
-        from smarter.apps.llmclient.models import LLMClientCustomDomain
+        from smarter.apps.customdomain.models import CustomDomain
         from smarter.apps.provider.manifest.brokers.provider import SAMProviderBroker
 
         def linked(link_model, field: str):
@@ -1465,7 +1473,7 @@ class SAMLLMClientBroker(AbstractBroker[LLMClient, LLMClient]):
             # custom_domain_id is the column of the custom_domain foreign key, which Django adds at runtime.
             (
                 SAMKinds.CUSTOM_DOMAIN.value,
-                rows_with_pk(LLMClientCustomDomain.objects, instance.custom_domain_id),  # type: ignore[attr-defined]
+                rows_with_pk(CustomDomain.objects, instance.custom_domain_id),  # type: ignore[attr-defined]
             ),
             (SAMKinds.AUTH_TOKEN.value, SmarterAuthToken.objects.filter(pk__in=linked(LLMClientAPIKey, "api_key_id"))),
         ]
@@ -1591,13 +1599,14 @@ class SAMLLMClientBroker(AbstractBroker[LLMClient, LLMClient]):
 
     def logs(self, request: HttpRequest, *args, **kwargs) -> SmarterJournaledJsonResponse:
         """
-        Return an empty logs response: LLMClient logs are not implemented.
+        LLMClient logs are not implemented, which the api answers with a 501.
+
+        An empty successful response would read as "no logs yet", so a client could not tell the two apart.
 
         :param request: The HTTP request.
         :param args: Positional arguments (unused).
         :param kwargs: Keyword arguments (unused).
-        :returns: A successful response whose data is an empty dict.
+        :raises SAMBrokerNotImplementedError: always.
         """
         command = SmarterJournalCliCommands(self.logs.__name__)
-        data: SmarterDictType = {}
-        return self.json_response_ok(command=command, data=data)
+        raise SAMBrokerNotImplementedError(message="Logs not implemented", thing=self.kind, command=command)

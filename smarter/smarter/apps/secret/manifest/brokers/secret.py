@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, List, Optional, Type
 
 from django.forms.models import model_to_dict
-from rest_framework import serializers
 
 from smarter.apps.account.manifest.enum import (
     SAMSecretMetadataKeys,
@@ -22,6 +21,7 @@ from smarter.apps.secret.manifest.models.secret.spec import (
 from smarter.apps.secret.manifest.models.secret.status import SAMSecretStatus
 from smarter.apps.secret.manifest.transformers.secret import SecretTransformer
 from smarter.apps.secret.models import Secret
+from smarter.apps.secret.serializers import SecretSerializer
 from smarter.common.conf import smarter_settings
 from smarter.common.const import SMARTER_ACCOUNT_NUMBER
 from smarter.common.utils.decorators import camel_case
@@ -63,16 +63,6 @@ def should_log(level):
 logger = logging.getSmarterLogger(__name__, condition_func=should_log)
 
 MAX_RESULTS = 1000
-
-
-class SecretSerializer(serializers.ModelSerializer):
-    """Secret serializer for Smarter api."""
-
-    # pylint: disable=missing-class-docstring
-    class Meta:
-        model = Secret
-        fields = "__all__"
-        read_only_fields = ("user_profile", "last_accessed", "created_at", "modified_at")
 
 
 class SAMSecretBrokerError(SAMBrokerError):
@@ -667,6 +657,9 @@ class SAMSecretBroker(AbstractBroker[Secret, Secret]):
 
         This method copies the manifest data to the corresponding Django ORM model and saves the model instance. Logging is performed to record the invocation and parameters.
 
+        Any user may apply a Secret. The Secret is looked up by its name and the user's own profile,
+        so applying creates or updates the user's own Secret, never another user's.
+
         .. note::
 
             tags are handled separately because they are of type TaggableManager and
@@ -703,13 +696,6 @@ class SAMSecretBroker(AbstractBroker[Secret, Secret]):
         if not isinstance(self.user, User):
             raise SAMSecretBrokerError(
                 message="User not set for broker. Cannot apply manifest.",
-                thing=self.kind,
-                command=command,
-            )
-
-        if not self.administers_account:
-            raise SAMSecretBrokerError(
-                message="Only account admin can apply secret manifests.",
                 thing=self.kind,
                 command=command,
             )
@@ -929,13 +915,6 @@ class SAMSecretBroker(AbstractBroker[Secret, Secret]):
         if not isinstance(self.user, User):
             raise SAMSecretBrokerError(
                 message="User not set for broker. Cannot delete manifest.",
-                thing=self.kind,
-                command=command,
-            )
-
-        if not self.administers_account:
-            raise SAMSecretBrokerError(
-                message="Only account admin can apply delete manifests.",
                 thing=self.kind,
                 command=command,
             )

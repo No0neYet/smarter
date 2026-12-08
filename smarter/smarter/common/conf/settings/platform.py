@@ -22,7 +22,7 @@ class PlatformSettings(BaseModel):
         title="Loki URL",
     )
     """
-    The base url of the `Loki <https://grafana.com/oss/loki/>`__ that stores the last 72 hours of the platform's pod logs.
+    The base url of the `Loki <https://grafana.com/oss/loki/>`__ that stores the last six months of the platform's pod logs.
 
     The Helm chart runs Loki in the platform's namespace, and sets this to its Service, e.g.
     ``http://smarter-loki:3100``. The MCPServer's staff-only log tools query it, through
@@ -44,7 +44,7 @@ class PlatformSettings(BaseModel):
 
     overwrite every value in ``smarter.settings``.
 
-    :mod:`smarter.settings.overrides` reads the file, from this same environment variable, before
+    :mod:`smarter.settings.utils.overrides` reads the file, from this same environment variable, before
     ``smarter_settings`` is used for anything else. A missing file is not an error: there are no
     overrides from a file. Locally, Docker Compose mounts ``overrides/`` from the repository's root
     here. The Helm chart mounts no file: on Kubernetes, the deployment's overrides are
